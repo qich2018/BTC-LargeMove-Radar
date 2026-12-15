@@ -47,7 +47,7 @@ private fun RadarApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableIntStateOf(0) }
-    var running by remember { mutableStateOf(false) }
+    var running by remember { mutableStateOf(context.getSharedPreferences("radar_settings", android.content.Context.MODE_PRIVATE).getBoolean("monitor_running", false)) }
     var connection by remember { mutableStateOf("尚未启动监控") }
     var btcPrice by remember { mutableDoubleStateOf(0.0) }
     var ethPrice by remember { mutableDoubleStateOf(0.0) }
@@ -72,6 +72,10 @@ private fun RadarApp() {
 
     LaunchedEffect(btcEnabled, ethEnabled) {
         preferences.edit().putBoolean("btc_enabled", btcEnabled).putBoolean("eth_enabled", ethEnabled).apply()
+    }
+
+    LaunchedEffect(running) {
+        preferences.edit().putBoolean("monitor_running", running).apply()
     }
 
     LaunchedEffect(running, btcEnabled, ethEnabled) {
