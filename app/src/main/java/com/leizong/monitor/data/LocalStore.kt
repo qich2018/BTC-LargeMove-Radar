@@ -5,7 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db", null, 4) {
+class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db", null, 5) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE forecasts(id TEXT PRIMARY KEY, symbol TEXT NOT NULL, direction TEXT NOT NULL, reference_price REAL NOT NULL, score INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, opened INTEGER NOT NULL DEFAULT 0, result TEXT NOT NULL, verified_price REAL)""")
         db.execSQL("""CREATE TABLE candles(symbol TEXT NOT NULL, interval TEXT NOT NULL, open_time INTEGER NOT NULL, open REAL, high REAL, low REAL, close REAL, volume REAL, taker_buy REAL, close_time INTEGER, PRIMARY KEY(symbol, interval, open_time))""")
@@ -14,6 +14,7 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db",
         db.execSQL("CREATE INDEX idx_candles_time ON candles(open_time)")
         db.execSQL("CREATE TABLE signals(symbol TEXT PRIMARY KEY, direction TEXT NOT NULL, score INTEGER NOT NULL, buy_ratio REAL NOT NULL, rsi REAL, macd REAL, reason TEXT NOT NULL, updated_at INTEGER NOT NULL, high10h REAL, low10h REAL, volume_ratio REAL)")
         db.execSQL("CREATE TABLE trades(symbol TEXT NOT NULL, event_time INTEGER NOT NULL, price REAL NOT NULL, quantity REAL NOT NULL, buyer_is_maker INTEGER NOT NULL, PRIMARY KEY(symbol,event_time,price,quantity))")
+        db.execSQL("CREATE TABLE positions(id TEXT PRIMARY KEY, symbol TEXT NOT NULL, direction TEXT NOT NULL, entry_price REAL NOT NULL, opened_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, result TEXT NOT NULL, exit_price REAL)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("CREATE TABLE IF NOT EXISTS signals(symbol TEXT PRIMARY KEY, direction TEXT NOT NULL, score INTEGER NOT NULL, buy_ratio REAL NOT NULL, rsi REAL, macd REAL, reason TEXT NOT NULL, updated_at INTEGER NOT NULL)")
@@ -22,6 +23,9 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db",
             db.execSQL("ALTER TABLE signals ADD COLUMN high10h REAL")
             db.execSQL("ALTER TABLE signals ADD COLUMN low10h REAL")
             db.execSQL("ALTER TABLE signals ADD COLUMN volume_ratio REAL")
+        }
+        if (oldVersion < 5) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS positions(id TEXT PRIMARY KEY, symbol TEXT NOT NULL, direction TEXT NOT NULL, entry_price REAL NOT NULL, opened_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, result TEXT NOT NULL, exit_price REAL)")
         }
     }
 
@@ -116,6 +120,30 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db",
             db.execSQL("DELETE FROM candles WHERE open_time < ?", arrayOf(System.currentTimeMillis() - 12 * 60 * 60 * 1000L))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+    }
+
+
+    @Synchronized fun savePosition(p: ActualPosition) {
+        val v = ContentValues().apply {
+            put("id", p.id); put("symbol", p.symbol); put("direction", p.direction.name)
+            put("entry_price", p.entryPrice); put("opened_at", p.openedAt); put("expires_at", p.expiresAt)
+            put("result", p.result.name); if (p.exitPrice == null) putNull("exit_price") else put("exit_price", p.exitPrice)
+        }
+        writableDatabase.insertWithOnConflict("positions", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun pendingPositions(symbol: String, now: Long): List<ActualPosition> {
+        val c = readableDatabase.rawQuery("SELECT id,symbol,direction,entry_price,opened_at,expires_at,result,exit_price FROM positions WHERE symbol=? AND result=? AND expires_at<=? ORDER BY expires_at", arrayOf(symbol, ForecastResult.PENDING.name, now.toString()))
+        return c.use { cur -> buildList {
+            while (cur.moveToNext()) add(ActualPosition(cur.getString(0),cur.getString(1),Direction.valueOf(cur.getString(2)),cur.getDouble(3),cur.getLong(4),cur.getLong(5),ForecastResult.valueOf(cur.getString(6)),if(cur.isNull(7)) null else cur.getDouble(7)))
+        } }
+    }
+
+    fun recentPositions(limit: Int = 20): List<ActualPosition> {
+        val c = readableDatabase.rawQuery("SELECT id,symbol,direction,entry_price,opened_at,expires_at,result,exit_price FROM positions ORDER BY opened_at DESC LIMIT ?", arrayOf(limit.toString()))
+        return c.use { cur -> buildList {
+            while (cur.moveToNext()) add(ActualPosition(cur.getString(0),cur.getString(1),Direction.valueOf(cur.getString(2)),cur.getDouble(3),cur.getLong(4),cur.getLong(5),ForecastResult.valueOf(cur.getString(6)),if(cur.isNull(7)) null else cur.getDouble(7)))
+        } }
     }
 
     @Synchronized fun addAlert(symbol: String, kind: String, price: Double, reason: String, risk: String, at: Long = System.currentTimeMillis()) {
