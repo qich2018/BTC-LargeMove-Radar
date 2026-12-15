@@ -54,3 +54,14 @@ data class Signal(
     val low10h: Double? = null,
     val volumeRatio: Double? = null
 )
+
+data class ActualPosition(
+    val id: String,
+    val symbol: String,
+    val direction: Direction,
+    val entryPrice: Double,
+    val openedAt: Long,
+    val expiresAt: Long,
+    val result: ForecastResult = ForecastResult.PENDING,
+    val exitPrice: Double? = null
+)
