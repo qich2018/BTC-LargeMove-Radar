@@ -148,6 +148,26 @@ private fun RadarApp() {
         }
     }
 
+    fun recordPosition(symbol: String, direction: Direction) {
+        if (!running || symbol in openingIds) return
+        openingIds = openingIds + symbol
+        val openedAt = System.currentTimeMillis()
+        scope.launch {
+            try {
+                val price = repository.ticker(symbol).first
+                require(price.isFinite() && price > 0)
+                withContext(Dispatchers.IO) { repository.openActualPosition(symbol, direction, price, openedAt) }
+                refreshHistory()
+                android.widget.Toast.makeText(context, "已记录开仓，30分钟后结算", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(context, "开仓记录失败，请检查网络后重试", android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                delay(1500L)
+                openingIds = openingIds - symbol
+            }
+        }
+    }
+
     LaunchedEffect(Unit) { refreshHistory() }
 
     LaunchedEffect(running, btcEnabled, ethEnabled) {
@@ -195,8 +215,8 @@ private fun RadarApp() {
                 when (page) {
                     0 -> {
                         item {
-                            if (btcEnabled) CoinCard("BTC/USDT", btcPrice, btcChange, btcSignal, forecasts.firstOrNull { it.symbol == "BTCUSDT" }, clockNow)
-                            if (ethEnabled) CoinCard("ETH/USDT", ethPrice, ethChange, ethSignal, forecasts.firstOrNull { it.symbol == "ETHUSDT" }, clockNow)
+                            if (btcEnabled) CoinCard("BTC/USDT", btcPrice, btcChange, btcSignal, forecasts.firstOrNull { it.symbol == "BTCUSDT" }, clockNow, running, "BTCUSDT" in openingIds) { direction -> recordPosition("BTCUSDT", direction) }
+                            if (ethEnabled) CoinCard("ETH/USDT", ethPrice, ethChange, ethSignal, forecasts.firstOrNull { it.symbol == "ETHUSDT" }, clockNow, running, "ETHUSDT" in openingIds) { direction -> recordPosition("ETHUSDT", direction) }
                             Button(onClick = {
                                 if (!running && Build.VERSION.SDK_INT >= 33 &&
                                     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -212,29 +232,7 @@ private fun RadarApp() {
                         }
                         item { Text("最近预测", color = Color.White, fontWeight = FontWeight.Bold) }
                         items(forecasts.take(10), key = { it.id }) { f ->
-                            ForecastCard(
-                                f,
-                                opening = f.id in openingIds,
-                                onOpened = {
-                                    if (f.id !in openingIds) {
-                                    openingIds = openingIds + f.id
-                                    val openedAt = System.currentTimeMillis()
-                                    scope.launch {
-                                        try {
-                                            val price = repository.ticker(f.symbol).first
-                                            withContext(Dispatchers.IO) { repository.openActualPosition(f.symbol, f.direction, price, openedAt) }
-                                            refreshHistory()
-                                        } catch (e: Exception) {
-                                            connection = "开仓记录失败，请检查网络后重试"
-                                        } finally {
-                                            delay(1500L)
-                                            openingIds = openingIds - f.id
-                                        }
-                                    }
-                                    }
-                                },
-                                onNotOpened = { repository.markOpened(f.id, false); refreshHistory() }
-                            )
+                            ForecastCard(f)
                         }
                         item { Text("我的实际开仓记录（独立30分钟结算）", color = Color.White, fontWeight = FontWeight.Bold) }
                         items(actualPositions.take(10), key = { "position-" + it.id }) { position -> ActualPositionCard(position, clockNow) }
@@ -287,7 +285,7 @@ private fun RadarApp() {
 }
 
 @Composable
-private fun CoinCard(name: String, price: Double, change: Double, signal: Signal?, forecast: Forecast?, now: Long) {
+private fun CoinCard(name: String, price: Double, change: Double, signal: Signal?, forecast: Forecast?, now: Long, running: Boolean, opening: Boolean, onOpen: (Direction) -> Unit) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(15.dp)) {
         Column(Modifier.padding(14.dp)) {
             Text(name, color = Cyan, fontWeight = FontWeight.Bold)
@@ -299,6 +297,12 @@ private fun CoinCard(name: String, price: Double, change: Double, signal: Signal
             Text("成交量 / 前19分钟均量：${signal?.volumeRatio?.let { "%.2f倍".format(it) } ?: "--"}", color = if ((signal?.volumeRatio ?: 0.0) >= 3.0) Amber else Color.LightGray)
             Text("RSI：${signal?.rsi?.let { "%.1f".format(it) } ?: "--"}    MACD柱：${signal?.macdHistogram?.let { "%.5f".format(it) } ?: "--"}", color = Color.LightGray)
             Text("判断依据：${signal?.reason ?: "等待足够数据"}", color = Color.LightGray, fontSize = 11.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onOpen(Direction.BULLISH) }, enabled = running && !opening, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Navy)) { Text(if (opening) "记录中" else "开仓看涨") }
+                Button(onClick = { onOpen(Direction.BEARISH) }, enabled = running && !opening, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Red, contentColor = Navy)) { Text(if (opening) "记录中" else "开仓看跌") }
+            }
+            Text(if (running) "仅记录，不自动下单" else "开始监控后可记录开仓", color = Color.LightGray, fontSize = 11.sp)
             Text("最近预测：${forecast?.direction?.label() ?: "暂无有效预测"}", color = Amber)
             if (forecast != null && forecast.result == ForecastResult.PENDING) {
                 val remain = ((forecast.expiresAt - now).coerceAtLeast(0) / 1000)
@@ -310,17 +314,14 @@ private fun CoinCard(name: String, price: Double, change: Double, signal: Signal
 }
 
 @Composable
-private fun ForecastCard(f: Forecast, opening: Boolean, onOpened: () -> Unit, onNotOpened: () -> Unit) {
+private fun ForecastCard(f: Forecast) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
         Column(Modifier.padding(12.dp)) {
             Text("${f.symbol} · ${f.direction.label()} · ${f.result.label()}", color = f.direction.color(), fontWeight = FontWeight.Bold)
             Text("参考价：${f.referencePrice} · 评分：${f.score}", color = Color.LightGray, fontSize = 12.sp)
             Text("生成：${timeText(f.createdAt)} · 到期：${timeText(f.expiresAt)}", color = Color.LightGray, fontSize = 11.sp)
             Text("实际开仓另行记录", color = Amber, fontSize = 12.sp)
-            if (f.result == ForecastResult.PENDING) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpened, enabled = !opening) { Text(if (opening) "记录中" else "开仓") }
-                OutlinedButton(onClick = onNotOpened) { Text("未开仓") }
-            } else Text("验证价格：${f.verifiedPrice ?: "--"}", color = Color.LightGray, fontSize = 11.sp)
+            if (f.result != ForecastResult.PENDING) Text("验证价格：${f.verifiedPrice ?: "--"}", color = Color.LightGray, fontSize = 11.sp)
         }
     }
 }
