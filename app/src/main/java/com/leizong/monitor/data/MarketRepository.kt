@@ -122,6 +122,7 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
     fun forecasts() = forecastBook.recent()
     fun markOpened(id: String, opened: Boolean) = forecastBook.setOpened(id, opened)
     fun stats(symbol: String? = null, openedOnly: Boolean = false) = forecastBook.todayStats(symbol, openedOnly)
+    fun historicalStats(symbol: String? = null, openedOnly: Boolean = false) = forecastBook.historicalStats(symbol, openedOnly)
     fun alerts() = store.recentAlerts()
     fun close() = client.close()
 }
