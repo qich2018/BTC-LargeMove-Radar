@@ -23,7 +23,7 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
             store.saveCandles(symbol, interval, candles)
         }
         client.connectAggTrades(symbol)
-        status("$symbol 初始K线补齐，逐笔成交连接中")
+        status("$symbol 初始K线已补齐，逐笔成交连接中")
     }
 
     suspend fun analyze(symbol: String, currentPrice: Double): Signal = withContext(Dispatchers.Default) {
@@ -46,5 +46,6 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
     fun forecasts() = forecastBook.recent()
     fun markOpened(id: String, opened: Boolean) = forecastBook.setOpened(id, opened)
     fun stats(symbol: String? = null, openedOnly: Boolean = false) = forecastBook.todayStats(symbol, openedOnly)
+    fun alerts() = store.recentAlerts()
     fun close() = client.close()
 }
