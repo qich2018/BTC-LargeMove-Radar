@@ -81,7 +81,17 @@ private fun RadarApp() {
             delay(1_000L)
         }
     }
-    val repository = remember { MarketRepository(context.applicationContext) { msg -> connection = msg } }
+    val repository = remember {
+        MarketRepository(
+            context.applicationContext,
+            status = { msg -> connection = msg },
+            onLivePrice = { symbol, price ->
+                if (symbol == "BTCUSDT") btcPrice = price
+                else if (symbol == "ETHUSDT") ethPrice = price
+                lastUpdate = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            }
+        )
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
