@@ -243,9 +243,9 @@ private fun AlertCard(a: Anomaly) {
 private fun StatsCard(s: AccuracyStats) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
         Column(Modifier.padding(14.dp)) {
-            Text("已验证：${s.completed}    正确：${s.correct}    错误：${s.wrong}", color = Color.White)
+            Text("已验证：${s.completed}    正确：${s.correct}    错误：${s.wrong}    待验证：${s.pending}", color = Color.White)
             Text("准确率：${formatRate(s.accuracy)}", color = Cyan, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("待验证和中性结果不计入准确率分母", color = Color.LightGray, fontSize = 11.sp)
+            Text("待验证与波动不足的预测不计入准确率分母", color = Color.LightGray, fontSize = 11.sp)
         }
     }
 }
