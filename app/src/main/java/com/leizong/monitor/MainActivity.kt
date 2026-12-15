@@ -74,6 +74,13 @@ private fun RadarApp() {
     var btcEnabled by remember { mutableStateOf(preferences.getBoolean("btc_enabled", true)) }
     var ethEnabled by remember { mutableStateOf(preferences.getBoolean("eth_enabled", true)) }
     var lastUpdate by remember { mutableStateOf("等待数据") }
+    var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            clockNow = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
     val repository = remember { MarketRepository(context.applicationContext) { msg -> connection = msg } }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -180,8 +187,8 @@ private fun RadarApp() {
                 when (page) {
                     0 -> {
                         item {
-                            if (btcEnabled) CoinCard("BTC/USDT", btcPrice, btcChange, btcSignal, forecasts.firstOrNull { it.symbol == "BTCUSDT" })
-                            if (ethEnabled) CoinCard("ETH/USDT", ethPrice, ethChange, ethSignal, forecasts.firstOrNull { it.symbol == "ETHUSDT" })
+                            if (btcEnabled) CoinCard("BTC/USDT", btcPrice, btcChange, btcSignal, forecasts.firstOrNull { it.symbol == "BTCUSDT" }, clockNow)
+                            if (ethEnabled) CoinCard("ETH/USDT", ethPrice, ethChange, ethSignal, forecasts.firstOrNull { it.symbol == "ETHUSDT" }, clockNow)
                             Button(onClick = {
                                 if (!running && Build.VERSION.SDK_INT >= 33 &&
                                     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -248,7 +255,7 @@ private fun RadarApp() {
 }
 
 @Composable
-private fun CoinCard(name: String, price: Double, change: Double, signal: Signal?, forecast: Forecast?) {
+private fun CoinCard(name: String, price: Double, change: Double, signal: Signal?, forecast: Forecast?, now: Long) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(15.dp)) {
         Column(Modifier.padding(14.dp)) {
             Text(name, color = Cyan, fontWeight = FontWeight.Bold)
@@ -262,7 +269,7 @@ private fun CoinCard(name: String, price: Double, change: Double, signal: Signal
             Text("判断依据：${signal?.reason ?: "等待足够数据"}", color = Color.LightGray, fontSize = 11.sp)
             Text("最近预测：${forecast?.direction?.label() ?: "暂无有效预测"}", color = Amber)
             if (forecast != null && forecast.result == ForecastResult.PENDING) {
-                val remain = ((forecast.expiresAt - System.currentTimeMillis()).coerceAtLeast(0) / 1000)
+                val remain = ((forecast.expiresAt - now).coerceAtLeast(0) / 1000)
                 Text("验证倒计时：%02d:%02d".format(remain / 60, remain % 60), color = Cyan)
                 Text("参考价：${forecast.referencePrice}", color = Color.LightGray, fontSize = 11.sp)
             }
