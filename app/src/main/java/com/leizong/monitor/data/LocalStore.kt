@@ -47,6 +47,17 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db",
         return c.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
     }
 
+    fun recentTradeFlow(symbol: String, since: Long): TradeFlow {
+        val c = readableDatabase.rawQuery(
+            "SELECT COALESCE(SUM(CASE WHEN buyer_is_maker=0 THEN price*quantity ELSE 0 END),0), COALESCE(SUM(CASE WHEN buyer_is_maker=1 THEN price*quantity ELSE 0 END),0), COUNT(*) FROM trades WHERE symbol=? AND event_time>=?",
+            arrayOf(symbol, since.toString())
+        )
+        return c.use {
+            if (!it.moveToFirst()) TradeFlow(0.0, 0.0, 0)
+            else TradeFlow(it.getDouble(0), it.getDouble(1), it.getInt(2))
+        }
+    }
+
     fun recentTrades(symbol: String, limit: Int = 2000): List<TradeTick> {
         val c = readableDatabase.rawQuery("SELECT event_time,price,quantity,buyer_is_maker FROM trades WHERE symbol=? ORDER BY event_time DESC LIMIT ?", arrayOf(symbol, limit.toString()))
         return c.use { cursor -> buildList {
