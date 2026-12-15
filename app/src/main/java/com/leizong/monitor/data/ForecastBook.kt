@@ -44,17 +44,21 @@ class ForecastBook(context: Context) {
 
     fun todayStats(symbol: String? = null, openedOnly: Boolean = false): AccuracyStats {
         val today = java.time.LocalDate.now(java.time.ZoneId.systemDefault()).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val where = StringBuilder("created_at>=? AND result IN (?,?)")
-        val args = mutableListOf(today.toString(), ForecastResult.CORRECT.name, ForecastResult.WRONG.name)
+        val where = StringBuilder("created_at>=?")
+        val args = mutableListOf(today.toString())
         if (symbol != null) { where.append(" AND symbol=?"); args.add(symbol) }
         if (openedOnly) { where.append(" AND opened=1") }
-        val c = store.readableDatabase.rawQuery("SELECT COUNT(*), SUM(CASE WHEN result=? THEN 1 ELSE 0 END) FROM forecasts WHERE $where",
-            (listOf(ForecastResult.CORRECT.name) + args).toTypedArray())
+        val c = store.readableDatabase.rawQuery(
+            "SELECT COUNT(*), SUM(CASE WHEN result=? THEN 1 ELSE 0 END), SUM(CASE WHEN result=? THEN 1 ELSE 0 END), SUM(CASE WHEN result=? THEN 1 ELSE 0 END) FROM forecasts WHERE $where",
+            (listOf(ForecastResult.CORRECT.name, ForecastResult.WRONG.name, ForecastResult.PENDING.name) + args).toTypedArray()
+        )
         c.use {
             it.moveToFirst()
-            val total = it.getInt(0)
             val correct = if (it.isNull(1)) 0 else it.getInt(1)
-            return AccuracyStats(total, correct, total - correct, if (total == 0) null else correct * 100.0 / total)
+            val wrong = if (it.isNull(2)) 0 else it.getInt(2)
+            val pending = if (it.isNull(3)) 0 else it.getInt(3)
+            val verified = correct + wrong
+            return AccuracyStats(verified, correct, wrong, if (verified == 0) null else correct * 100.0 / verified, pending)
         }
     }
 
@@ -65,4 +69,4 @@ class ForecastBook(context: Context) {
     )
 }
 
-data class AccuracyStats(val completed: Int, val correct: Int, val wrong: Int, val accuracy: Double?)
+data class AccuracyStats(val completed: Int, val correct: Int, val wrong: Int, val accuracy: Double?, val pending: Int = 0)
