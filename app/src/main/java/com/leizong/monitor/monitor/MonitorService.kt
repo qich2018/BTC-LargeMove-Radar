@@ -40,29 +40,36 @@ class MonitorService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        btcEnabled = intent?.getBooleanExtra(EXTRA_BTC, true) ?: true
-        ethEnabled = intent?.getBooleanExtra(EXTRA_ETH, true) ?: true
+        val saved = getSharedPreferences("radar_settings", MODE_PRIVATE)
+        btcEnabled = intent?.getBooleanExtra(EXTRA_BTC, saved.getBoolean("btc_enabled", true))
+            ?: saved.getBoolean("btc_enabled", true)
+        ethEnabled = intent?.getBooleanExtra(EXTRA_ETH, saved.getBoolean("eth_enabled", true))
+            ?: saved.getBoolean("eth_enabled", true)
         monitorJob?.cancel()
         monitorJob = serviceScope.launch {
-            try {
-                if (btcEnabled) repository?.warmup("BTCUSDT")
-                if (ethEnabled) repository?.warmup("ETHUSDT")
-            } catch (_: Exception) {
-                updateNotification("初始化失败，后台将继续重试")
-            }
+            var btcReady = false
+            var ethReady = false
             while (isActive) {
                 try {
-                    if (btcEnabled) {
+                    if (btcEnabled && !btcReady) {
+                        repository!!.warmup("BTCUSDT")
+                        btcReady = true
+                    }
+                    if (ethEnabled && !ethReady) {
+                        repository!!.warmup("ETHUSDT")
+                        ethReady = true
+                    }
+                    if (btcEnabled && btcReady) {
                         val (price, _) = repository!!.ticker("BTCUSDT")
                         repository!!.analyze("BTCUSDT", price)
                     }
-                    if (ethEnabled) {
+                    if (ethEnabled && ethReady) {
                         val (price, _) = repository!!.ticker("ETHUSDT")
                         repository!!.analyze("ETHUSDT", price)
                     }
                     updateNotification("BTC/ETH 监控运行中")
                 } catch (_: Exception) {
-                    updateNotification("网络异常 · 正在自动恢复")
+                    updateNotification("网络异常 · 正在自动恢复并补充行情")
                 }
                 delay(30_000)
             }
