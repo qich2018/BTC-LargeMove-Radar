@@ -33,7 +33,7 @@ class MonitorService : Service() {
             NotificationChannel(CHANNEL, "雷总监控器后台监控", NotificationManager.IMPORTANCE_LOW)
         )
         startForeground(NOTIFICATION_ID, buildNotification("正在初始化行情连接"))
-        repository = MarketRepository(applicationContext) { status -> updateNotification(status) }
+        repository = MarketRepository(applicationContext, status = { status -> updateNotification(status) })
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
