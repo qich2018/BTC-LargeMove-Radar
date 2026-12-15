@@ -47,5 +47,8 @@ data class Signal(
     val buyRatio: Double,
     val rsi: Double?,
     val macdHistogram: Double?,
-    val reason: String
+    val reason: String,
+    val high10h: Double? = null,
+    val low10h: Double? = null,
+    val volumeRatio: Double? = null
 )
