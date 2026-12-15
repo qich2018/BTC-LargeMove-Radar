@@ -60,6 +60,7 @@ private fun RadarApp() {
     var btcSignal by remember { mutableStateOf<Signal?>(null) }
     var ethSignal by remember { mutableStateOf<Signal?>(null) }
     var forecasts by remember { mutableStateOf<List<Forecast>>(emptyList()) }
+    var openingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var actualPositions by remember { mutableStateOf<List<ActualPosition>>(emptyList()) }
     var alerts by remember { mutableStateOf<List<Anomaly>>(emptyList()) }
     var alertFilter by remember { mutableStateOf("全部") }
@@ -147,6 +148,8 @@ private fun RadarApp() {
         }
     }
 
+    LaunchedEffect(Unit) { refreshHistory() }
+
     LaunchedEffect(running, btcEnabled, ethEnabled) {
         if (!running) return@LaunchedEffect
         connection = "正在读取 Binance 行情；后台分析由前台服务负责"
@@ -211,7 +214,10 @@ private fun RadarApp() {
                         items(forecasts.take(10), key = { it.id }) { f ->
                             ForecastCard(
                                 f,
+                                opening = f.id in openingIds,
                                 onOpened = {
+                                    if (f.id !in openingIds) {
+                                    openingIds = openingIds + f.id
                                     val openedAt = System.currentTimeMillis()
                                     scope.launch {
                                         try {
@@ -220,7 +226,11 @@ private fun RadarApp() {
                                             refreshHistory()
                                         } catch (e: Exception) {
                                             connection = "开仓记录失败，请检查网络后重试"
+                                        } finally {
+                                            delay(1500L)
+                                            openingIds = openingIds - f.id
                                         }
+                                    }
                                     }
                                 },
                                 onNotOpened = { repository.markOpened(f.id, false); refreshHistory() }
@@ -300,7 +310,7 @@ private fun CoinCard(name: String, price: Double, change: Double, signal: Signal
 }
 
 @Composable
-private fun ForecastCard(f: Forecast, onOpened: () -> Unit, onNotOpened: () -> Unit) {
+private fun ForecastCard(f: Forecast, opening: Boolean, onOpened: () -> Unit, onNotOpened: () -> Unit) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
         Column(Modifier.padding(12.dp)) {
             Text("${f.symbol} · ${f.direction.label()} · ${f.result.label()}", color = f.direction.color(), fontWeight = FontWeight.Bold)
@@ -308,7 +318,7 @@ private fun ForecastCard(f: Forecast, onOpened: () -> Unit, onNotOpened: () -> U
             Text("生成：${timeText(f.createdAt)} · 到期：${timeText(f.expiresAt)}", color = Color.LightGray, fontSize = 11.sp)
             Text("实际开仓另行记录", color = Amber, fontSize = 12.sp)
             if (f.result == ForecastResult.PENDING) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpened) { Text("开仓") }
+                OutlinedButton(onClick = onOpened, enabled = !opening) { Text(if (opening) "记录中" else "开仓") }
                 OutlinedButton(onClick = onNotOpened) { Text("未开仓") }
             } else Text("验证价格：${f.verifiedPrice ?: "--"}", color = Color.LightGray, fontSize = 11.sp)
         }
