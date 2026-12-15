@@ -36,10 +36,13 @@ class MonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val servicePrefs = getSharedPreferences("radar_settings", MODE_PRIVATE)
         if (intent?.action == ACTION_STOP) {
+            servicePrefs.edit().putBoolean("monitor_running", false).apply()
             stopSelf()
             return START_NOT_STICKY
         }
+        servicePrefs.edit().putBoolean("monitor_running", true).apply()
         val saved = getSharedPreferences("radar_settings", MODE_PRIVATE)
         btcEnabled = intent?.getBooleanExtra(EXTRA_BTC, saved.getBoolean("btc_enabled", true))
             ?: saved.getBoolean("btc_enabled", true)
