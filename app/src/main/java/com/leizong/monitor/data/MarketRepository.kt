@@ -11,13 +11,14 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
     private val trades = ConcurrentHashMap<String, MutableList<TradeTick>>()
     private val lastForecastAt = ConcurrentHashMap<String, Long>()
     private val lastAlertAt = ConcurrentHashMap<String, Long>()
+    private val tradeBatchCounts = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
     private val client = BinanceMarketClient(
         onTrade = { tick ->
             val list = trades.getOrPut(tick.symbol) { mutableListOf() }
             val batch = synchronized(list) {
                 list.add(tick)
                 while (list.size > 2000) list.removeAt(0)
-                if (list.size % 25 == 0) list.takeLast(25).toList() else emptyList()
+                if ((tradeBatchCounts.getOrPut(tick.symbol) { java.util.concurrent.atomic.AtomicInteger(0) }.incrementAndGet() % 25) == 0) list.takeLast(25).toList() else emptyList()
             }
             if (batch.isNotEmpty()) store.saveTrades(batch)
         },
@@ -32,12 +33,18 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
         val cached = store.recentTrades(symbol)
         val list = trades.getOrPut(symbol) { mutableListOf() }
         synchronized(list) { list.clear(); list.addAll(cached) }
-        val startAt = (store.latestTradeTime(symbol) ?: (System.currentTimeMillis() - 12 * 60 * 60 * 1000L)) + 1L
-        val recovered = client.aggTrades(symbol, startAt, 1000)
-        store.saveTrades(recovered)
-        synchronized(list) {
-            list.addAll(recovered)
-            while (list.size > 2000) list.removeAt(0)
+        var startAt = (store.latestTradeTime(symbol) ?: (System.currentTimeMillis() - 12 * 60 * 60 * 1000L)) + 1L
+        repeat(10) {
+            val recovered = client.aggTrades(symbol, startAt, 1000)
+            if (recovered.isEmpty()) return@repeat
+            store.saveTrades(recovered)
+            synchronized(list) {
+                list.addAll(recovered)
+                while (list.size > 2000) list.removeAt(0)
+            }
+            val nextStart = recovered.last().eventTime + 1L
+            if (nextStart <= startAt || recovered.size < 1000) return@repeat
+            startAt = nextStart
         }
         client.connectAggTrades(symbol)
         status("$symbol 初始K线已补齐，逐笔成交连接中")
