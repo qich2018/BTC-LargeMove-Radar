@@ -7,15 +7,20 @@ import kotlin.math.abs
  * A signal is withheld until enough candles and trade flow are available.
  */
 object SignalEngine {
-    fun evaluate(candles1m: List<Candle>, candles5m: List<Candle>, candles15m: List<Candle>, trades: List<TradeTick>): Signal {
-        if (candles1m.size < 30 || candles5m.size < 8 || candles15m.size < 4 || trades.size < 20) {
-            return Signal(Direction.NEUTRAL, 0, 0.5, null, null, "数据不足，等待更多真实行情")
+    fun evaluate(candles1m: List<Candle>, candles5m: List<Candle>, candles15m: List<Candle>, trades: List<TradeTick>, now: Long = System.currentTimeMillis()): Signal {
+        val completed1m = candles1m.dropLast(1)
+        val tenHour = completed1m.takeLast(600)
+        val high10h = tenHour.takeIf { it.size >= 600 }?.maxOf { it.high }
+        val low10h = tenHour.takeIf { it.size >= 600 }?.minOf { it.low }
+        val volumeBase = tenHour.takeIf { it.size >= 20 }?.dropLast(1)?.takeLast(19)?.map { it.volume }?.average()
+        val volumeRatio = if (volumeBase != null && volumeBase > 0.0 && tenHour.isNotEmpty()) tenHour.last().volume / volumeBase else null
+        if (candles1m.size < 30 || candles5m.size < 8 || candles15m.size < 4 || recentTrades.size < 20) {
+            return Signal(Direction.NEUTRAL, 0, 0.5, null, null, "数据不足，等待更多真实行情", high10h, low10h, volumeRatio)
         }
-        val recentTrades = trades.takeLast(300)
         val buy = recentTrades.filter { it.isAggressiveBuy }.sumOf { it.quoteQuantity }
         val sell = recentTrades.filterNot { it.isAggressiveBuy }.sumOf { it.quoteQuantity }
         val flowTotal = buy + sell
-        if (flowTotal <= 0.0) return Signal(Direction.NEUTRAL, 0, 0.5, null, null, "成交额不足")
+        if (flowTotal <= 0.0) return Signal(Direction.NEUTRAL, 0, 0.5, null, null, "成交额不足", high10h, low10h, volumeRatio)
         val buyRatio = buy / flowTotal
 
         val closes1 = candles1m.map { it.close }
@@ -41,7 +46,7 @@ object SignalEngine {
             else -> Direction.NEUTRAL
         }
         val reason = "主动买入 ${(buyRatio * 100).toInt()}%；1m ${"%.3f".format(momentum1)}%，5m ${"%.3f".format(momentum5)}%，15m ${"%.3f".format(momentum15)}%"
-        return Signal(direction, score, buyRatio, rsi, macd, reason)
+        return Signal(direction, score, buyRatio, rsi, macd, reason, high10h, low10h, volumeRatio)
     }
 
     private fun Double.signPoints(threshold: Double): Int = when { this > threshold -> 1; this < -threshold -> -1; else -> 0 }
