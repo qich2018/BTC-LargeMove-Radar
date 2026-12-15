@@ -28,6 +28,11 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db",
         writableDatabase.execSQL("UPDATE forecasts SET opened=? WHERE id=?", arrayOf(if (opened) 1 else 0, id))
     }
 
+    @Synchronized fun latestForecastCreatedAt(symbol: String): Long? {
+        val c = readableDatabase.rawQuery("SELECT MAX(created_at) FROM forecasts WHERE symbol=?", arrayOf(symbol))
+        return c.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+    }
+
     @Synchronized fun saveCandles(symbol: String, interval: String, candles: List<Candle>) {
         val db = writableDatabase
         db.beginTransaction()
