@@ -1,6 +1,9 @@
 package com.leizong.monitor
 
 import android.os.Bundle
+import android.content.Intent
+import android.os.Build
+import com.leizong.monitor.monitor.MonitorService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -60,6 +63,20 @@ private fun RadarApp() {
     var ethEnabled by remember { mutableStateOf(true) }
     var lastUpdate by remember { mutableStateOf("等待数据") }
     val repository = remember { MarketRepository(context.applicationContext) { msg -> connection = msg } }
+
+    LaunchedEffect(running) {
+        val serviceIntent = Intent(context, MonitorService::class.java)
+        if (running) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
+                else context.startService(serviceIntent)
+            } catch (_: Exception) {
+                connection = "后台服务启动失败，请检查通知与系统限制"
+            }
+        } else {
+            context.stopService(serviceIntent)
+        }
+    }
 
     fun refreshHistory() {
         scope.launch(Dispatchers.IO) {
@@ -156,7 +173,7 @@ private fun RadarApp() {
                         item { SettingSwitch("ETH 监控", ethEnabled) { ethEnabled = it } }
                         item { SettingSwitch("监控运行", running) { running = it } }
                         item { Text("数据源：Binance 公共行情，不需要 API Key。刷新周期约30秒；成交流通过 WebSocket。", color = Color.LightGray) }
-                        item { Text("后台前台服务、通知权限、网络断线补数及声音设置尚未完成设备验收。", color = Amber) }
+                        item { Text("前台服务已接入；Android 省电策略可能限制后台运行，仍需真机验证。断线历史成交补齐尚未完成。", color = Amber) }
                     }
                 }
                 item { Spacer(Modifier.height(12.dp)) }
