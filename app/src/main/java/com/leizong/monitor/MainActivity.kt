@@ -170,8 +170,14 @@ private fun RadarApp() {
                         item { StatsCard(allStats) }
                         item { Text("今日实际开仓成绩", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
                         item { StatsCard(openedStats) }
-                        item { Text("币种分项统计", color = Color.White, fontWeight = FontWeight.Bold) }
-                        item { Text("BTC：${formatRate(repository.stats("BTCUSDT").accuracy)} · ETH：${formatRate(repository.stats("ETHUSDT").accuracy)}", color = Color.LightGray) }
+                        item { Text("BTC 总体预测准确率", color = Color.White, fontWeight = FontWeight.Bold) }
+                        item { StatsCard(btcStats) }
+                        item { Text("ETH 总体预测准确率", color = Color.White, fontWeight = FontWeight.Bold) }
+                        item { StatsCard(ethStats) }
+                        item { Text("BTC 实际开仓准确率", color = Color.White, fontWeight = FontWeight.Bold) }
+                        item { StatsCard(btcOpenedStats) }
+                        item { Text("ETH 实际开仓准确率", color = Color.White, fontWeight = FontWeight.Bold) }
+                        item { StatsCard(ethOpenedStats) }
                     }
                     else -> {
                         item { Text("监控设置", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
