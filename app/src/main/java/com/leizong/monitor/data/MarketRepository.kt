@@ -9,7 +9,6 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
     private val store = LocalStore(context.applicationContext)
     private val forecastBook = ForecastBook(context.applicationContext)
     private val trades = ConcurrentHashMap<String, MutableList<TradeTick>>()
-    private val lastForecastAt = ConcurrentHashMap<String, Long>()
     private val lastAlertAt = ConcurrentHashMap<String, Long>()
     private val tradeBatchCounts = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
     private val lastTradeBackfillAt = ConcurrentHashMap<String, Long>()
@@ -95,9 +94,8 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
         val rollingFlow = store.recentTradeFlow(symbol, now - 30 * 60 * 1000L)
         val signal = SignalEngine.evaluate(c1, c5, c15, ticks, now, rollingFlow)
         store.saveSignal(symbol, signal)
-        val last = lastForecastAt[symbol] ?: 0L
-        if (now - last >= ForecastVerifier.HORIZON_MS && signal.direction != Direction.NEUTRAL) {
-            if (forecastBook.createIfSignal(symbol, signal, currentPrice, now) != null) lastForecastAt[symbol] = now
+        if (signal.direction != Direction.NEUTRAL) {
+            forecastBook.createIfSignal(symbol, signal, currentPrice, now)
         }
         forecastBook.dueForecasts(symbol, now).forEach { due ->
             val expiryTrade = try {
