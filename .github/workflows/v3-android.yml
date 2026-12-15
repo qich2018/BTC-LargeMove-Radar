@@ -4,6 +4,9 @@ on:
     branches:
       - v3.0-lei-zong-jian-kong-qi
   workflow_dispatch:
+concurrency:
+  group: lei-zong-v3-android-build
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,10 +19,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build debug APK (retry transient repository throttling)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt/3"
+            if gradle assembleDebug --stacktrace --no-daemon; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 30))
+            fi
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: success()
         with:
           name: LeiZongJianKongQi-V3-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
