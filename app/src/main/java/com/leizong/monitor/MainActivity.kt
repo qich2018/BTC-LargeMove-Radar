@@ -3,9 +3,13 @@ package com.leizong.monitor
 import android.os.Bundle
 import android.content.Intent
 import android.os.Build
+import android.Manifest
+import android.content.pm.PackageManager
 import com.leizong.monitor.monitor.MonitorService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -71,6 +75,15 @@ private fun RadarApp() {
     var ethEnabled by remember { mutableStateOf(preferences.getBoolean("eth_enabled", true)) }
     var lastUpdate by remember { mutableStateOf("等待数据") }
     val repository = remember { MarketRepository(context.applicationContext) { msg -> connection = msg } }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            running = true
+        } else {
+            connection = "通知权限未开启；后台监控通知可能无法正常显示"
+        }
+    }
 
     LaunchedEffect(btcEnabled, ethEnabled) {
         preferences.edit().putBoolean("btc_enabled", btcEnabled).putBoolean("eth_enabled", ethEnabled).apply()
@@ -165,7 +178,15 @@ private fun RadarApp() {
                         item {
                             if (btcEnabled) CoinCard("BTC/USDT", btcPrice, btcChange, btcSignal, forecasts.firstOrNull { it.symbol == "BTCUSDT" })
                             if (ethEnabled) CoinCard("ETH/USDT", ethPrice, ethChange, ethSignal, forecasts.firstOrNull { it.symbol == "ETHUSDT" })
-                            Button(onClick = { running = !running }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = if (running) Red else Green)) {
+                            Button(onClick = {
+                                if (!running && Build.VERSION.SDK_INT >= 33 &&
+                                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    running = !running
+                                }
+                            }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = if (running) Red else Green)) {
                                 Text(if (running) "停止监控" else "开始监控")
                             }
                             Text("评分为规则信号，不代表上涨概率；数据不足时保持观望。", color = Amber, fontSize = 11.sp)
