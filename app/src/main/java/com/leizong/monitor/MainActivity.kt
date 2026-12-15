@@ -3,13 +3,10 @@ package com.leizong.monitor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,12 +15,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leizong.monitor.data.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONObject
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Navy = Color(0xFF071426)
 private val Panel = Color(0xFF10243B)
@@ -31,9 +31,6 @@ private val Cyan = Color(0xFF48C7E8)
 private val Green = Color(0xFF28D17C)
 private val Red = Color(0xFFFF5B66)
 private val Amber = Color(0xFFFFC857)
-private val client = OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build()
-
-data class CoinState(val symbol: String, val price: String = "--", val change: String = "--", val status: String = "等待行情", val error: String? = null)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,102 +41,200 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun RadarApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     var page by remember { mutableIntStateOf(0) }
-    var running by remember { mutableStateOf(true) }
-    var btc by remember { mutableStateOf(CoinState("BTCUSDT")) }
-    var eth by remember { mutableStateOf(CoinState("ETHUSDT")) }
-    var connection by remember { mutableStateOf("正在连接 Binance…") }
-    val alerts = remember { mutableStateListOf<String>() }
+    var running by remember { mutableStateOf(false) }
+    var connection by remember { mutableStateOf("尚未启动监控") }
+    var btcPrice by remember { mutableDoubleStateOf(0.0) }
+    var ethPrice by remember { mutableDoubleStateOf(0.0) }
+    var btcChange by remember { mutableDoubleStateOf(0.0) }
+    var ethChange by remember { mutableDoubleStateOf(0.0) }
+    var btcSignal by remember { mutableStateOf<Signal?>(null) }
+    var ethSignal by remember { mutableStateOf<Signal?>(null) }
+    var forecasts by remember { mutableStateOf<List<Forecast>>(emptyList()) }
+    var alerts by remember { mutableStateOf<List<Anomaly>>(emptyList()) }
+    var allStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
+    var openedStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
+    var btcEnabled by remember { mutableStateOf(true) }
+    var ethEnabled by remember { mutableStateOf(true) }
+    var lastUpdate by remember { mutableStateOf("等待数据") }
+    val repository = remember { MarketRepository(context.applicationContext) { msg -> connection = msg } }
 
-    LaunchedEffect(running) {
-        if (!running) return@LaunchedEffect
-        while (isActive) {
-            try {
-                suspend fun ticker(symbol: String): CoinState {
-                    val request = Request.Builder().url("https://api.binance.com/api/v3/ticker/24hr?symbol=$symbol").build()
-                    val response = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { client.newCall(request).execute() }
-                    response.use {
-                        if (!it.isSuccessful) error("HTTP ${it.code}")
-                        val j = JSONObject(it.body?.string() ?: error("空数据"))
-                        return CoinState(symbol, j.getString("lastPrice"), j.getString("priceChangePercent") + "%", "行情已更新")
-                    }
-                }
-                btc = ticker("BTCUSDT")
-                eth = ticker("ETHUSDT")
-                connection = "Binance REST 已连接 · 自动刷新约 5 秒"
-            } catch (e: Exception) {
-                connection = "连接异常：${e.message ?: "网络不可用"}"
-                btc = btc.copy(status = "等待重连")
-                eth = eth.copy(status = "等待重连")
+    fun refreshHistory() {
+        scope.launch(Dispatchers.IO) {
+            val f = repository.forecasts()
+            val a = repository.alerts()
+            val s1 = repository.stats()
+            val s2 = repository.stats(openedOnly = true)
+            withContext(Dispatchers.Main) {
+                forecasts = f
+                alerts = a
+                allStats = s1
+                openedStats = s2
             }
-            delay(5_000)
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = Cyan, background = Navy, surface = Panel,
-        onBackground = Color.White, onSurface = Color.White
-    )) {
+    LaunchedEffect(running, btcEnabled, ethEnabled) {
+        if (!running) return@LaunchedEffect
+        try {
+            if (btcEnabled) repository.warmup("BTCUSDT")
+            if (ethEnabled) repository.warmup("ETHUSDT")
+            connection = "Binance 行情连接中"
+        } catch (e: Exception) {
+            connection = "初始化失败：${e.message ?: "网络错误"}"
+        }
+        while (isActive) {
+            try {
+                if (btcEnabled) {
+                    val (p, c) = repository.ticker("BTCUSDT")
+                    btcPrice = p; btcChange = c
+                    btcSignal = repository.analyze("BTCUSDT", p)
+                }
+                if (ethEnabled) {
+                    val (p, c) = repository.ticker("ETHUSDT")
+                    ethPrice = p; ethChange = c
+                    ethSignal = repository.analyze("ETHUSDT", p)
+                }
+                connection = "Binance 公共行情已连接"
+                lastUpdate = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                refreshHistory()
+            } catch (e: Exception) {
+                connection = "网络异常，正在尝试恢复：${e.message ?: "连接失败"}"
+            }
+            delay(30_000)
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, background = Navy, surface = Panel, onBackground = Color.White, onSurface = Color.White)) {
         Scaffold(containerColor = Navy, bottomBar = {
             NavigationBar(containerColor = Panel) {
                 listOf("实时雷达", "异动预警", "预测成绩", "设置").forEachIndexed { i, label ->
-                    val icon = listOf(Icons.Default.Radar, Icons.Default.NotificationsActive, Icons.Default.Assessment, Icons.Default.Settings)[i]
-                    NavigationBarItem(selected = page == i, onClick = { page = i }, icon = { Icon(icon, null) }, label = { Text(label, fontSize = 10.sp) })
+                    NavigationBarItem(selected = page == i, onClick = { page = i }, icon = { Text(listOf("◉", "⚠", "▤", "⚙")[i], fontSize = 18.sp) }, label = { Text(label, fontSize = 10.sp) })
                 }
             }
         }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                Text("雷总监控器", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Text("V3.0 · BTC / ETH 30分钟行情辅助", color = Cyan, fontSize = 12.sp)
-                Spacer(Modifier.height(12.dp))
+            LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    Text("雷总监控器", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("V3.0 · BTC / ETH · 30分钟行情辅助", color = Cyan, fontSize = 12.sp)
+                    Text("$connection · 更新：$lastUpdate", color = if (connection.contains("已连接")) Green else Amber, fontSize = 11.sp)
+                }
                 when (page) {
                     0 -> {
-                        Text(connection, color = if (connection.startsWith("Binance")) Green else Amber, fontSize = 12.sp)
-                        Spacer(Modifier.height(10.dp))
-                        CoinCard(btc)
-                        CoinCard(eth)
-                        Text("综合方向引擎：开发中。数据不足时保持观望。", color = Amber, fontSize = 12.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = { running = !running }, colors = ButtonDefaults.buttonColors(containerColor = if (running) Red else Green)) {
-                            Text(if (running) "停止行情刷新" else "开始行情刷新")
+                        item {
+                            if (btcEnabled) CoinCard("BTC/USDT", btcPrice, btcChange, btcSignal, forecasts.firstOrNull { it.symbol == "BTCUSDT" })
+                            if (ethEnabled) CoinCard("ETH/USDT", ethPrice, ethChange, ethSignal, forecasts.firstOrNull { it.symbol == "ETHUSDT" })
+                            Button(onClick = { running = !running }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = if (running) Red else Green)) {
+                                Text(if (running) "停止监控" else "开始监控")
+                            }
+                            Text("评分为规则信号，不代表上涨概率；数据不足时保持观望。", color = Amber, fontSize = 11.sp)
+                        }
+                        item { Text("最近预测", color = Color.White, fontWeight = FontWeight.Bold) }
+                        items(forecasts.take(8), key = { it.id }) { f ->
+                            ForecastCard(f, onOpened = { repository.markOpened(f.id, true); refreshHistory() }, onNotOpened = { repository.markOpened(f.id, false); refreshHistory() })
                         }
                     }
                     1 -> {
-                        Text("异动预警中心", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text("当前版本尚未启用真实异动规则。", color = Amber)
-                        if (alerts.isEmpty()) Text("暂无已确认预警", color = Color.LightGray)
+                        item { Text("异动预警中心", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                        if (alerts.isEmpty()) item { Text("暂无本地预警记录", color = Color.LightGray) }
+                        items(alerts, key = { "${it.symbol}-${it.type}-${it.at}" }) { a -> AlertCard(a) }
                     }
                     2 -> {
-                        Text("预测成绩", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text("预测引擎尚未启用，当前没有可统计的真实预测记录。", color = Amber)
-                        Text("总体预测准确率：暂无数据", color = Color.White)
-                        Text("实际开仓准确率：暂无数据", color = Color.White)
+                        item { Text("今日总体预测成绩", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                        item { StatsCard(allStats) }
+                        item { Text("今日实际开仓成绩", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                        item { StatsCard(openedStats) }
+                        item { Text("币种分项统计", color = Color.White, fontWeight = FontWeight.Bold) }
+                        item { Text("BTC：${formatRate(repository.stats("BTCUSDT").accuracy)} · ETH：${formatRate(repository.stats("ETHUSDT").accuracy)}", color = Color.LightGray) }
                     }
                     else -> {
-                        Text("设置", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text("行情刷新：${if (running) "运行中" else "已停止"}", color = Color.White)
-                        Text("数据源：Binance 公共行情，无需 API Key", color = Color.LightGray)
-                        Text("后台前台服务、声音、历史缓存与 VPN 状态检测将在后续开发阶段接入。", color = Amber)
+                        item { Text("监控设置", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                        item { SettingSwitch("BTC 监控", btcEnabled) { btcEnabled = it } }
+                        item { SettingSwitch("ETH 监控", ethEnabled) { ethEnabled = it } }
+                        item { SettingSwitch("监控运行", running) { running = it } }
+                        item { Text("数据源：Binance 公共行情，不需要 API Key。刷新周期约30秒；成交流通过 WebSocket。", color = Color.LightGray) }
+                        item { Text("后台前台服务、通知权限、网络断线补数及声音设置尚未完成设备验收。", color = Amber) }
                     }
                 }
+                item { Spacer(Modifier.height(12.dp)) }
             }
         }
     }
 }
 
 @Composable
-private fun CoinCard(coin: CoinState) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 12.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(coin.symbol, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(coin.status, color = if (coin.status == "行情已更新") Green else Amber, fontSize = 11.sp)
+private fun CoinCard(name: String, price: Double, change: Double, signal: Signal?, forecast: Forecast?) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(15.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Text(name, color = Cyan, fontWeight = FontWeight.Bold)
+            Text(if (price > 0) "%,.4f USDT".format(price) else "--", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text("24小时涨跌：${if (price > 0) "%.2f%%".format(change) else "--"}", color = if (change >= 0) Green else Red)
+            Text("综合判断：${signal?.direction?.label() ?: "观望"}    信号评分：${signal?.score ?: 0}", color = signal?.direction?.color() ?: Amber)
+            Text("主动买入比例：${signal?.let { "%.1f%%".format(it.buyRatio * 100) } ?: "--"}", color = Color.LightGray)
+            Text("RSI：${signal?.rsi?.let { "%.1f".format(it) } ?: "--"}    MACD柱：${signal?.macdHistogram?.let { "%.5f".format(it) } ?: "--"}", color = Color.LightGray)
+            Text("判断依据：${signal?.reason ?: "等待足够数据"}", color = Color.LightGray, fontSize = 11.sp)
+            Text("最近预测：${forecast?.direction?.label() ?: "暂无有效预测"}", color = Amber)
+            if (forecast != null && forecast.result == ForecastResult.PENDING) {
+                val remain = ((forecast.expiresAt - System.currentTimeMillis()).coerceAtLeast(0) / 1000)
+                Text("验证倒计时：%02d:%02d".format(remain / 60, remain % 60), color = Cyan)
+                Text("参考价：${forecast.referencePrice}", color = Color.LightGray, fontSize = 11.sp)
             }
-            Spacer(Modifier.height(8.dp))
-            Text(if (coin.price == "--") "--" else "${coin.price} USDT", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-            Text("24小时涨跌：${coin.change}", color = if (coin.change.startsWith("-")) Red else Green)
-            Spacer(Modifier.height(8.dp))
-            Text("30分钟方向：观望（预测引擎开发中）", color = Amber, fontSize = 13.sp)
         }
     }
 }
+
+@Composable
+private fun ForecastCard(f: Forecast, onOpened: () -> Unit, onNotOpened: () -> Unit) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(12.dp)) {
+            Text("${f.symbol} · ${f.direction.label()} · ${f.result.label()}", color = f.direction.color(), fontWeight = FontWeight.Bold)
+            Text("参考价：${f.referencePrice} · 评分：${f.score}", color = Color.LightGray, fontSize = 12.sp)
+            Text("生成：${timeText(f.createdAt)} · 到期：${timeText(f.expiresAt)}", color = Color.LightGray, fontSize = 11.sp)
+            Text(if (f.opened) "实际开仓" else "未标记开仓", color = Amber, fontSize = 12.sp)
+            if (f.result == ForecastResult.PENDING) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpened) { Text("开仓") }
+                OutlinedButton(onClick = onNotOpened) { Text("未开仓") }
+            } else Text("验证价格：${f.verifiedPrice ?: "--"}", color = Color.LightGray, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun AlertCard(a: Anomaly) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(12.dp)) {
+            Text("${a.symbol} · ${a.type} · 风险${a.risk}", color = if (a.risk == "高") Red else Amber, fontWeight = FontWeight.Bold)
+            Text("触发价格：${a.price}", color = Color.White)
+            Text(a.reason, color = Color.LightGray, fontSize = 12.sp)
+            Text(timeText(a.at), color = Color.LightGray, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun StatsCard(s: AccuracyStats) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(14.dp)) {
+            Text("已验证：${s.completed}    正确：${s.correct}    错误：${s.wrong}", color = Color.White)
+            Text("准确率：${formatRate(s.accuracy)}", color = Cyan, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("待验证和中性结果不计入准确率分母", color = Color.LightGray, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color.White)
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+private fun Direction.label() = when (this) { Direction.BULLISH -> "看涨"; Direction.BEARISH -> "看跌"; Direction.NEUTRAL -> "观望" }
+private fun Direction.color() = when (this) { Direction.BULLISH -> Green; Direction.BEARISH -> Red; Direction.NEUTRAL -> Amber }
+private fun ForecastResult.label() = when (this) { ForecastResult.PENDING -> "待验证"; ForecastResult.CORRECT -> "正确"; ForecastResult.WRONG -> "错误"; ForecastResult.FLAT -> "波动不足" }
+private fun formatRate(value: Double?) = value?.let { "%.1f%%".format(it) } ?: "暂无数据"
+private fun timeText(time: Long) = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date(time))
