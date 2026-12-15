@@ -64,6 +64,8 @@ private fun RadarApp() {
     var ethStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
     var btcOpenedStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
     var ethOpenedStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
+    var lifetimeStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
+    var lifetimeOpenedStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
     val preferences = remember { context.getSharedPreferences("radar_settings", android.content.Context.MODE_PRIVATE) }
     var btcEnabled by remember { mutableStateOf(preferences.getBoolean("btc_enabled", true)) }
     var ethEnabled by remember { mutableStateOf(preferences.getBoolean("eth_enabled", true)) }
@@ -104,6 +106,8 @@ private fun RadarApp() {
             val es = repository.stats("ETHUSDT")
             val bos = repository.stats("BTCUSDT", openedOnly = true)
             val eos = repository.stats("ETHUSDT", openedOnly = true)
+            val ls = repository.historicalStats()
+            val los = repository.historicalStats(openedOnly = true)
             withContext(Dispatchers.Main) {
                 forecasts = f
                 alerts = a
@@ -111,6 +115,7 @@ private fun RadarApp() {
                 openedStats = s2
                 btcStats = bs; ethStats = es
                 btcOpenedStats = bos; ethOpenedStats = eos
+                lifetimeStats = ls; lifetimeOpenedStats = los
             }
         }
     }
@@ -166,7 +171,7 @@ private fun RadarApp() {
                             Text("评分为规则信号，不代表上涨概率；数据不足时保持观望。", color = Amber, fontSize = 11.sp)
                         }
                         item { Text("最近预测", color = Color.White, fontWeight = FontWeight.Bold) }
-                        items(forecasts.take(8), key = { it.id }) { f ->
+                        items(forecasts.take(10), key = { it.id }) { f ->
                             ForecastCard(f, onOpened = { repository.markOpened(f.id, true); refreshHistory() }, onNotOpened = { repository.markOpened(f.id, false); refreshHistory() })
                         }
                     }
@@ -196,6 +201,10 @@ private fun RadarApp() {
                         item { StatsCard(btcOpenedStats) }
                         item { Text("ETH 实际开仓准确率", color = Color.White, fontWeight = FontWeight.Bold) }
                         item { StatsCard(ethOpenedStats) }
+                        item { Text("历史累计总体成绩", color = Color.White, fontWeight = FontWeight.Bold) }
+                        item { StatsCard(lifetimeStats) }
+                        item { Text("历史累计实际开仓成绩", color = Color.White, fontWeight = FontWeight.Bold) }
+                        item { StatsCard(lifetimeOpenedStats) }
                     }
                     else -> {
                         item { Text("监控设置", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
