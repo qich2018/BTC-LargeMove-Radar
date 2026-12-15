@@ -97,7 +97,16 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
         if (now - last >= ForecastVerifier.HORIZON_MS && signal.direction != Direction.NEUTRAL) {
             if (forecastBook.createIfSignal(symbol, signal, currentPrice, now) != null) lastForecastAt[symbol] = now
         }
-        forecastBook.verifyDue(symbol, currentPrice, now)
+        forecastBook.dueForecasts(symbol, now).forEach { due ->
+            val historical = try {
+                client.minuteCloseAt(symbol, due.expiresAt)
+            } catch (_: Exception) {
+                null
+            }
+            if (historical != null && historical.second >= due.expiresAt) {
+                forecastBook.completeVerification(due, historical.first, now)
+            }
+        }
         AnomalyEngine.evaluate(symbol, c1, ticks, currentPrice).forEach { anomaly ->
             val key = "${anomaly.symbol}:${anomaly.type}"
             val previous = lastAlertAt[key] ?: 0L
