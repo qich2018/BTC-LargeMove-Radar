@@ -14,6 +14,7 @@ object SignalEngine {
         val low10h = tenHour.takeIf { it.size >= 600 }?.minOf { it.low }
         val volumeBase = tenHour.takeIf { it.size >= 20 }?.dropLast(1)?.takeLast(19)?.map { it.volume }?.average()
         val volumeRatio = if (volumeBase != null && volumeBase > 0.0 && tenHour.isNotEmpty()) tenHour.last().volume / volumeBase else null
+        val recentTrades = trades.filter { it.eventTime >= now - 30 * 60 * 1000L && it.eventTime <= now }
         if (candles1m.size < 30 || candles5m.size < 8 || candles15m.size < 4 || recentTrades.size < 20) {
             return Signal(Direction.NEUTRAL, 0, 0.5, null, null, "数据不足，等待更多真实行情", high10h, low10h, volumeRatio)
         }
