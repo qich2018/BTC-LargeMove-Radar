@@ -86,12 +86,11 @@ class ForecastBook(context: Context) {
         val c = store.readableDatabase.rawQuery(sql, queryArgs)
         c.use {
             it.moveToFirst()
-            val completed = if (it.isNull(0)) 0 else it.getInt(0)
             val correct = if (it.isNull(1)) 0 else it.getInt(1)
             val wrong = if (it.isNull(2)) 0 else it.getInt(2)
             val pending = if (it.isNull(3)) 0 else it.getInt(3)
             val denominator = correct + wrong
-            return AccuracyStats(completed, correct, wrong, if (denominator == 0) null else correct * 100.0 / denominator, pending)
+            return AccuracyStats(denominator, correct, wrong, if (denominator == 0) null else correct * 100.0 / denominator, pending)
         }
     }
 
