@@ -9,14 +9,25 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class BinanceMarketClient(
     private val onTrade: (TradeTick) -> Unit,
     private val onStatus: (String) -> Unit
 ) {
-    private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
-    private val sockets = mutableMapOf<String, WebSocket>()
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+    private val sockets = ConcurrentHashMap<String, WebSocket>()
+    private val retryCounts = ConcurrentHashMap<String, Int>()
+    private val retryScheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+    private val closed = AtomicBoolean(false)
 
     suspend fun ticker(symbol: String): Pair<Double, Double> = withContext(Dispatchers.IO) {
         val url = "https://api.binance.com/api/v3/ticker/24hr?symbol=$symbol"
@@ -44,24 +55,60 @@ class BinanceMarketClient(
     }
 
     fun connectAggTrades(symbol: String) {
-        if (sockets.containsKey(symbol)) return
-        val stream = symbol.lowercase() + "@aggTrade"
-        val request = Request.Builder().url("wss://stream.binance.com:9443/ws/$stream").build()
-        sockets[symbol] = http.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) { onStatus("$symbol 逐笔成交已连接") }
+        if (closed.get() || sockets.containsKey(symbol)) return
+        val request = Request.Builder()
+            .url("wss://stream.binance.com:9443/ws/${symbol.lowercase()}@aggTrade")
+            .build()
+        val socket = http.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                retryCounts.remove(symbol)
+                sockets[symbol] = webSocket
+                onStatus("$symbol 逐笔成交已连接")
+            }
+
             override fun onMessage(webSocket: WebSocket, text: String) {
                 try {
                     val j = JSONObject(text)
                     onTrade(TradeTick(symbol, j.getString("p").toDouble(), j.getString("q").toDouble(), j.getBoolean("m"), j.getLong("T")))
-                } catch (_: Exception) { onStatus("$symbol 成交数据解析异常") }
+                } catch (_: Exception) {
+                    onStatus("$symbol 成交数据解析异常")
+                }
             }
+
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {}
+
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
-                sockets.remove(symbol); onStatus("$symbol WebSocket 中断，等待重连")
+                sockets.remove(symbol, webSocket)
+                onStatus("$symbol WebSocket 中断，准备自动重连")
+                scheduleReconnect(symbol)
             }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { sockets.remove(symbol); onStatus("$symbol WebSocket 已关闭") }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                sockets.remove(symbol, webSocket)
+                if (!closed.get()) {
+                    onStatus("$symbol WebSocket 已关闭，准备自动重连")
+                    scheduleReconnect(symbol)
+                }
+            }
         })
+        sockets.putIfAbsent(symbol, socket)
     }
 
-    fun close() { sockets.values.forEach { it.close(1000, "monitor stopped") }; sockets.clear(); http.dispatcher.executorService.shutdown() }
+    private fun scheduleReconnect(symbol: String) {
+        if (closed.get()) return
+        val attempt = (retryCounts[symbol] ?: 0) + 1
+        retryCounts[symbol] = attempt
+        val delaySeconds = (1L shl attempt.coerceAtMost(6)).coerceAtMost(60L)
+        retryScheduler.schedule({
+            if (!closed.get() && !sockets.containsKey(symbol)) connectAggTrades(symbol)
+        }, delaySeconds, TimeUnit.SECONDS)
+    }
+
+    fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        sockets.values.forEach { it.close(1000, "monitor stopped") }
+        sockets.clear()
+        retryScheduler.shutdownNow()
+        // Keep OkHttp's dispatcher reusable for in-flight REST calls; the repository is recreated on restart.
+    }
 }
