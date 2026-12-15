@@ -12,6 +12,8 @@ data class TradeTick(
     val isAggressiveBuy: Boolean get() = !buyerIsMaker
 }
 
+data class TradeFlow(val buyQuote: Double, val sellQuote: Double, val tradeCount: Int)
+
 data class Candle(
     val openTime: Long,
     val open: Double,
