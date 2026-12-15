@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.UUID
 
 class MarketRepository(
     context: Context,
@@ -101,6 +102,12 @@ class MarketRepository(
         if (signal.direction != Direction.NEUTRAL) {
             forecastBook.createIfSignal(symbol, signal, currentPrice, now)
         }
+        store.pendingPositions(symbol, now).forEach { position ->
+            val expiryTrade = try { client.firstTradeAtOrAfter(symbol, position.expiresAt) } catch (_: Exception) { null }
+            if (expiryTrade != null && expiryTrade.eventTime - position.expiresAt <= 120_000L) {
+                store.completePosition(position, expiryTrade.price)
+            }
+        }
         forecastBook.dueForecasts(symbol, now).forEach { due ->
             val expiryTrade = try {
                 client.firstTradeAtOrAfter(symbol, due.expiresAt)
@@ -127,6 +134,14 @@ class MarketRepository(
     fun latestSignal(symbol: String) = store.latestSignal(symbol)
     fun forecasts() = forecastBook.recent()
     fun markOpened(id: String, opened: Boolean) = forecastBook.setOpened(id, opened)
+    fun openActualPosition(symbol: String, direction: Direction, entryPrice: Double, now: Long = System.currentTimeMillis()): ActualPosition {
+        require(direction != Direction.NEUTRAL && entryPrice > 0.0)
+        val position = ActualPosition(UUID.randomUUID().toString(), symbol, direction, entryPrice, now, now + ForecastVerifier.HORIZON_MS)
+        store.savePosition(position)
+        return position
+    }
+    fun actualPositions() = store.recentPositions()
+
     fun stats(symbol: String? = null, openedOnly: Boolean = false) = forecastBook.todayStats(symbol, openedOnly)
     fun historicalStats(symbol: String? = null, openedOnly: Boolean = false) = forecastBook.historicalStats(symbol, openedOnly)
     fun alerts() = store.recentAlerts()
