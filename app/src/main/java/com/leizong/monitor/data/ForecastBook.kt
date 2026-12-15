@@ -76,6 +76,25 @@ class ForecastBook(context: Context) {
         }
     }
 
+    fun historicalStats(symbol: String? = null, openedOnly: Boolean = false): AccuracyStats {
+        val where = StringBuilder("1=1")
+        val args = mutableListOf<String>()
+        if (symbol != null) { where.append(" AND symbol=?"); args.add(symbol) }
+        if (openedOnly) where.append(" AND opened=1")
+        val sql = "SELECT SUM(CASE WHEN result IN (?, ?, ?) THEN 1 ELSE 0 END), SUM(CASE WHEN result=? THEN 1 ELSE 0 END), SUM(CASE WHEN result=? THEN 1 ELSE 0 END), SUM(CASE WHEN result=? THEN 1 ELSE 0 END) FROM forecasts WHERE $where"
+        val queryArgs = (listOf(ForecastResult.CORRECT.name, ForecastResult.WRONG.name, ForecastResult.FLAT.name, ForecastResult.CORRECT.name, ForecastResult.WRONG.name, ForecastResult.PENDING.name) + args).toTypedArray()
+        val c = store.readableDatabase.rawQuery(sql, queryArgs)
+        c.use {
+            it.moveToFirst()
+            val completed = if (it.isNull(0)) 0 else it.getInt(0)
+            val correct = if (it.isNull(1)) 0 else it.getInt(1)
+            val wrong = if (it.isNull(2)) 0 else it.getInt(2)
+            val pending = if (it.isNull(3)) 0 else it.getInt(3)
+            val denominator = correct + wrong
+            return AccuracyStats(completed, correct, wrong, if (denominator == 0) null else correct * 100.0 / denominator, pending)
+        }
+    }
+
     private fun Cursor.toForecast() = Forecast(
         getString(0), getString(1), Direction.valueOf(getString(2)), getDouble(3), getInt(4),
         getLong(5), getLong(6), getInt(7) == 1, ForecastResult.valueOf(getString(8)),
