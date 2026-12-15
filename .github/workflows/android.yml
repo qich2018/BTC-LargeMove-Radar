@@ -1,5 +1,7 @@
 name: Build BTC Radar V3 APK
 on:
+  push:
+    branches: [v3-clean]
   workflow_dispatch:
 jobs:
   build:
