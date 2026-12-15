@@ -154,13 +154,13 @@ private fun RadarApp() {
             try {
                 if (btcEnabled) {
                     val (p, c) = repository.ticker("BTCUSDT")
-                    if (btcPrice <= 0.0) btcPrice = p
+                    btcPrice = p
                     btcChange = c
                     btcSignal = withContext(Dispatchers.IO) { repository.latestSignal("BTCUSDT") }
                 }
                 if (ethEnabled) {
                     val (p, c) = repository.ticker("ETHUSDT")
-                    if (ethPrice <= 0.0) ethPrice = p
+                    ethPrice = p
                     ethChange = c
                     ethSignal = withContext(Dispatchers.IO) { repository.latestSignal("ETHUSDT") }
                 }
@@ -212,9 +212,16 @@ private fun RadarApp() {
                             ForecastCard(
                                 f,
                                 onOpened = {
-                                    val price = if (f.symbol == "BTCUSDT") btcPrice else ethPrice
-                                    if (price > 0.0) repository.openActualPosition(f.symbol, f.direction, price)
-                                    refreshHistory()
+                                    val openedAt = System.currentTimeMillis()
+                                    scope.launch {
+                                        try {
+                                            val price = repository.ticker(f.symbol).first
+                                            withContext(Dispatchers.IO) { repository.openActualPosition(f.symbol, f.direction, price, openedAt) }
+                                            refreshHistory()
+                                        } catch (e: Exception) {
+                                            connection = "开仓记录失败，请检查网络后重试"
+                                        }
+                                    }
                                 },
                                 onNotOpened = { repository.markOpened(f.id, false); refreshHistory() }
                             )
@@ -299,7 +306,7 @@ private fun ForecastCard(f: Forecast, onOpened: () -> Unit, onNotOpened: () -> U
             Text("${f.symbol} · ${f.direction.label()} · ${f.result.label()}", color = f.direction.color(), fontWeight = FontWeight.Bold)
             Text("参考价：${f.referencePrice} · 评分：${f.score}", color = Color.LightGray, fontSize = 12.sp)
             Text("生成：${timeText(f.createdAt)} · 到期：${timeText(f.expiresAt)}", color = Color.LightGray, fontSize = 11.sp)
-            Text(if (f.opened) "实际开仓" else "未标记开仓", color = Amber, fontSize = 12.sp)
+            Text("实际开仓另行记录", color = Amber, fontSize = 12.sp)
             if (f.result == ForecastResult.PENDING) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpened) { Text("开仓") }
                 OutlinedButton(onClick = onNotOpened) { Text("未开仓") }
