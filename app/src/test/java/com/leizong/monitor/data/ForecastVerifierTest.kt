@@ -50,4 +50,31 @@ class ForecastVerifierTest {
         val checked = ForecastVerifier.verify(f, 99.90, f.expiresAt)
         assertEquals(ForecastResult.WRONG, checked.result)
     }
+
+    private fun position(direction: Direction) = ActualPosition("test", "BTCUSDT", direction, 100.0, start + 120000, start + 120000 + ForecastVerifier.HORIZON_MS)
+
+    @Test fun actualPositionUsesIndependentExpiry() {
+        val p = position(Direction.BULLISH)
+        assertEquals(ForecastResult.PENDING, ForecastVerifier.verifyPosition(p, 101.0, p.expiresAt - 1).result)
+        assertEquals(ForecastResult.CORRECT, ForecastVerifier.verifyPosition(p, 101.0, p.expiresAt).result)
+    }
+
+    @Test fun actualPositionDirectionAndFlatBand() {
+        val p = position(Direction.BEARISH)
+        assertEquals(ForecastResult.CORRECT, ForecastVerifier.verifyPosition(p, 99.0, p.expiresAt).result)
+        assertEquals(ForecastResult.WRONG, ForecastVerifier.verifyPosition(p, 101.0, p.expiresAt).result)
+        assertEquals(ForecastResult.FLAT, ForecastVerifier.verifyPosition(p, 100.02, p.expiresAt).result)
+    }
+
+    @Test fun actualPositionCannotBeResettled() {
+        val p = position(Direction.BULLISH)
+        val settled = ForecastVerifier.verifyPosition(p, 101.0, p.expiresAt)
+        assertEquals(settled, ForecastVerifier.verifyPosition(settled, 99.0, p.expiresAt + 1000))
+    }
+
+    @Test fun invalidExitPriceDoesNotSettlePosition() {
+        val p = position(Direction.BULLISH)
+        assertEquals(p, ForecastVerifier.verifyPosition(p, Double.NaN, p.expiresAt))
+        assertEquals(p, ForecastVerifier.verifyPosition(p, 0.0, p.expiresAt))
+    }
 }
