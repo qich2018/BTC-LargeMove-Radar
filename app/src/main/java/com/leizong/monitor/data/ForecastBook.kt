@@ -1,0 +1,66 @@
+package com.leizong.monitor.data
+
+import android.content.Context
+import android.database.Cursor
+
+class ForecastBook(context: Context) {
+    private val store = LocalStore(context)
+
+    fun createIfSignal(symbol: String, signal: Signal, price: Double, now: Long = System.currentTimeMillis()): Forecast? {
+        val forecast = ForecastVerifier.create(symbol, signal, price, now) ?: return null
+        store.saveForecast(forecast)
+        return forecast
+    }
+
+    fun setOpened(id: String, opened: Boolean) = store.markOpened(id, opened)
+
+    fun verifyDue(symbol: String, price: Double, now: Long = System.currentTimeMillis()): List<Forecast> {
+        val db = store.readableDatabase
+        val cursor = db.rawQuery(
+            "SELECT id,symbol,direction,reference_price,score,created_at,expires_at,opened,result,verified_price FROM forecasts WHERE symbol=? AND result=? AND expires_at<=?",
+            arrayOf(symbol, ForecastResult.PENDING.name, now.toString())
+        )
+        val completed = mutableListOf<Forecast>()
+        cursor.use {
+            while (it.moveToNext()) {
+                val f = it.toForecast()
+                val checked = ForecastVerifier.verify(f, price, now)
+                store.saveForecast(checked)
+                completed += checked
+            }
+        }
+        return completed
+    }
+
+    fun recent(limit: Int = 10): List<Forecast> {
+        val cursor = store.readableDatabase.rawQuery(
+            "SELECT id,symbol,direction,reference_price,score,created_at,expires_at,opened,result,verified_price FROM forecasts ORDER BY created_at DESC LIMIT ?",
+            arrayOf(limit.toString())
+        )
+        return cursor.use { c -> buildList { while (c.moveToNext()) add(c.toForecast()) } }
+    }
+
+    fun todayStats(symbol: String? = null, openedOnly: Boolean = false): AccuracyStats {
+        val today = java.time.LocalDate.now(java.time.ZoneId.systemDefault()).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val where = StringBuilder("created_at>=? AND result IN (?,?)")
+        val args = mutableListOf(today.toString(), ForecastResult.CORRECT.name, ForecastResult.WRONG.name)
+        if (symbol != null) { where.append(" AND symbol=?"); args.add(symbol) }
+        if (openedOnly) { where.append(" AND opened=1") }
+        val c = store.readableDatabase.rawQuery("SELECT COUNT(*), SUM(CASE WHEN result=? THEN 1 ELSE 0 END) FROM forecasts WHERE $where",
+            (listOf(ForecastResult.CORRECT.name) + args).toTypedArray())
+        c.use {
+            it.moveToFirst()
+            val total = it.getInt(0)
+            val correct = if (it.isNull(1)) 0 else it.getInt(1)
+            return AccuracyStats(total, correct, total - correct, if (total == 0) null else correct * 100.0 / total)
+        }
+    }
+
+    private fun Cursor.toForecast() = Forecast(
+        getString(0), getString(1), Direction.valueOf(getString(2)), getDouble(3), getInt(4),
+        getLong(5), getLong(6), getInt(7) == 1, ForecastResult.valueOf(getString(8)),
+        if (isNull(9)) null else getDouble(9)
+    )
+}
+
+data class AccuracyStats(val completed: Int, val correct: Int, val wrong: Int, val accuracy: Double?)
