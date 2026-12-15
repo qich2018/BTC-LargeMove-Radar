@@ -24,7 +24,7 @@ jobs:
       - name: Extract Android project
         run: |
           mkdir source
-          ZIP=$(find . -maxdepth 1 -type f -iname 'BTC-Radar-V2*.zip' -print -quit)
+          ZIP=$(find . -maxdepth 1 -type f -iname 'BTC-Radar-V2.1-beta-source.zip' -print -quit)
           test -n "$ZIP"
           echo "Building from $ZIP"
           unzip -q "$ZIP" -d source
