@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlin.math.abs
 
 /** User-started foreground monitor; Android power and service limits still apply. */
 class MonitorService : Service() {
@@ -52,7 +53,10 @@ class MonitorService : Service() {
         monitorJob = serviceScope.launch {
             var btcReady = false
             var ethReady = false
+            var previousBtcPrice: Double? = null
+            var previousEthPrice: Double? = null
             while (isActive) {
+                var fastMarket = false
                 try {
                     if (btcEnabled && !btcReady) {
                         repository!!.warmup("BTCUSDT")
@@ -64,17 +68,24 @@ class MonitorService : Service() {
                     }
                     if (btcEnabled && btcReady) {
                         val (price, _) = repository!!.ticker("BTCUSDT")
+                        val previous = previousBtcPrice
+                        if (previous != null && previous > 0.0 && abs(price / previous - 1.0) >= 0.0025) fastMarket = true
+                        previousBtcPrice = price
                         repository!!.analyze("BTCUSDT", price)
                     }
                     if (ethEnabled && ethReady) {
                         val (price, _) = repository!!.ticker("ETHUSDT")
+                        val previous = previousEthPrice
+                        if (previous != null && previous > 0.0 && abs(price / previous - 1.0) >= 0.0025) fastMarket = true
+                        previousEthPrice = price
                         repository!!.analyze("ETHUSDT", price)
                     }
                     updateNotification("BTC/ETH 监控运行中")
                 } catch (_: Exception) {
                     updateNotification("网络异常 · 正在自动恢复并补充行情")
                 }
-                delay(30_000)
+                // Normal cadence is 15s; after a >=0.25% move since the previous sample, tighten to 5s.
+                delay(if (fastMarket) 5_000L else 15_000L)
             }
         }
         return START_STICKY
