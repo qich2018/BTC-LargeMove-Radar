@@ -5,7 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db", null, 2) {
+class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE forecasts(id TEXT PRIMARY KEY, symbol TEXT NOT NULL, direction TEXT NOT NULL, reference_price REAL NOT NULL, score INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, opened INTEGER NOT NULL DEFAULT 0, result TEXT NOT NULL, verified_price REAL)""")
         db.execSQL("""CREATE TABLE candles(symbol TEXT NOT NULL, interval TEXT NOT NULL, open_time INTEGER NOT NULL, open REAL, high REAL, low REAL, close REAL, volume REAL, taker_buy REAL, close_time INTEGER, PRIMARY KEY(symbol, interval, open_time))""")
@@ -13,9 +13,40 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db",
         db.execSQL("CREATE INDEX idx_forecasts_created ON forecasts(created_at)")
         db.execSQL("CREATE INDEX idx_candles_time ON candles(open_time)")
         db.execSQL("CREATE TABLE signals(symbol TEXT PRIMARY KEY, direction TEXT NOT NULL, score INTEGER NOT NULL, buy_ratio REAL NOT NULL, rsi REAL, macd REAL, reason TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE trades(symbol TEXT NOT NULL, event_time INTEGER NOT NULL, price REAL NOT NULL, quantity REAL NOT NULL, buyer_is_maker INTEGER NOT NULL, PRIMARY KEY(symbol,event_time,price,quantity))")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("CREATE TABLE IF NOT EXISTS signals(symbol TEXT PRIMARY KEY, direction TEXT NOT NULL, score INTEGER NOT NULL, buy_ratio REAL NOT NULL, rsi REAL, macd REAL, reason TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+        if (oldVersion < 3) db.execSQL("CREATE TABLE IF NOT EXISTS trades(symbol TEXT NOT NULL, event_time INTEGER NOT NULL, price REAL NOT NULL, quantity REAL NOT NULL, buyer_is_maker INTEGER NOT NULL, PRIMARY KEY(symbol,event_time,price,quantity))")
+    }
+
+    @Synchronized fun saveTrades(items: List<TradeTick>) {
+        if (items.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            items.forEach { tick ->
+                val values = ContentValues().apply {
+                    put("symbol", tick.symbol); put("event_time", tick.eventTime); put("price", tick.price)
+                    put("quantity", tick.quantity); put("buyer_is_maker", if (tick.buyerIsMaker) 1 else 0)
+                }
+                db.insertWithOnConflict("trades", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            db.execSQL("DELETE FROM trades WHERE event_time < ?", arrayOf(System.currentTimeMillis() - 12 * 60 * 60 * 1000L))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun latestTradeTime(symbol: String): Long? {
+        val c = readableDatabase.rawQuery("SELECT MAX(event_time) FROM trades WHERE symbol=?", arrayOf(symbol))
+        return c.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+    }
+
+    fun recentTrades(symbol: String, limit: Int = 2000): List<TradeTick> {
+        val c = readableDatabase.rawQuery("SELECT event_time,price,quantity,buyer_is_maker FROM trades WHERE symbol=? ORDER BY event_time DESC LIMIT ?", arrayOf(symbol, limit.toString()))
+        return c.use { cursor -> buildList {
+            while (cursor.moveToNext()) add(TradeTick(symbol, cursor.getDouble(1), cursor.getDouble(2), cursor.getInt(3) == 1, cursor.getLong(0)))
+        }.asReversed() }
     }
 
     @Synchronized fun saveSignal(symbol: String, signal: Signal, at: Long = System.currentTimeMillis()) {
