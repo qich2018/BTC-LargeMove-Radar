@@ -139,6 +139,17 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db",
         } }
     }
 
+    @Synchronized fun completePosition(position: ActualPosition, exitPrice: Double) {
+        val move = (exitPrice / position.entryPrice - 1.0) * 100.0
+        val result = when {
+            kotlin.math.abs(move) < ForecastVerifier.MIN_MOVE_PERCENT -> ForecastResult.FLAT
+            position.direction == Direction.BULLISH && move > 0 -> ForecastResult.CORRECT
+            position.direction == Direction.BEARISH && move < 0 -> ForecastResult.CORRECT
+            else -> ForecastResult.WRONG
+        }
+        writableDatabase.execSQL("UPDATE positions SET result=?, exit_price=? WHERE id=? AND result=?", arrayOf(result.name, exitPrice, position.id, ForecastResult.PENDING.name))
+    }
+
     fun recentPositions(limit: Int = 20): List<ActualPosition> {
         val c = readableDatabase.rawQuery("SELECT id,symbol,direction,entry_price,opened_at,expires_at,result,exit_price FROM positions ORDER BY opened_at DESC LIMIT ?", arrayOf(limit.toString()))
         return c.use { cur -> buildList {
