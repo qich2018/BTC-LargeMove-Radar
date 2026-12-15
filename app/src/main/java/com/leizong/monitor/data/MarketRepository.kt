@@ -100,13 +100,15 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
             if (forecastBook.createIfSignal(symbol, signal, currentPrice, now) != null) lastForecastAt[symbol] = now
         }
         forecastBook.dueForecasts(symbol, now).forEach { due ->
-            val historical = try {
-                client.minuteCloseAt(symbol, due.expiresAt)
+            val expiryTrade = try {
+                client.firstTradeAtOrAfter(symbol, due.expiresAt)
             } catch (_: Exception) {
                 null
             }
-            if (historical != null && historical.second >= due.expiresAt) {
-                forecastBook.completeVerification(due, historical.first, now)
+            // Use the first real trade at/after the 30-minute horizon, not the close
+            // of the containing 1-minute candle (which can be up to 60 seconds late).
+            if (expiryTrade != null && expiryTrade.eventTime - due.expiresAt <= 120_000L) {
+                forecastBook.completeVerification(due, expiryTrade.price, now)
             }
         }
         AnomalyEngine.evaluate(symbol, c1, ticks, currentPrice, rollingFlow).forEach { anomaly ->
