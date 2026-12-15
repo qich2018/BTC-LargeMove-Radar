@@ -81,17 +81,7 @@ private fun RadarApp() {
             delay(1_000L)
         }
     }
-    val repository = remember {
-        MarketRepository(
-            context.applicationContext,
-            status = { msg -> connection = msg },
-            onLivePrice = { symbol, price ->
-                if (symbol == "BTCUSDT") btcPrice = price
-                else if (symbol == "ETHUSDT") ethPrice = price
-                lastUpdate = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-            }
-        )
-    }
+    val repository = remember { MarketRepository(context.applicationContext) { msg -> connection = msg } }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -156,9 +146,7 @@ private fun RadarApp() {
 
     LaunchedEffect(running, btcEnabled, ethEnabled) {
         if (!running) return@LaunchedEffect
-        connection = "正在连接 Binance 实时行情；后台分析由前台服务负责"
-        if (btcEnabled) repository.connectLiveStreams("BTCUSDT")
-        if (ethEnabled) repository.connectLiveStreams("ETHUSDT")
+        connection = "正在读取 Binance 行情；后台分析由前台服务负责"
         while (isActive) {
             try {
                 if (btcEnabled) {
