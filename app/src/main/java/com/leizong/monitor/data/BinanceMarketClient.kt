@@ -54,6 +54,20 @@ class BinanceMarketClient(
         }
     }
 
+    suspend fun aggTrades(symbol: String, startTime: Long, limit: Int = 1000): List<TradeTick> = withContext(Dispatchers.IO) {
+        val url = "https://api.binance.com/api/v3/aggTrades?symbol=$symbol&startTime=$startTime&limit=$limit"
+        val response = http.newCall(Request.Builder().url(url).build()).execute()
+        response.use {
+            if (!it.isSuccessful) error("Binance aggTrades HTTP ${it.code}")
+            val rows = JSONArray(it.body?.string() ?: "[]")
+            (0 until rows.length()).map { i ->
+                val row = rows.getJSONObject(i)
+                TradeTick(symbol, row.getString("p").toDouble(), row.getString("q").toDouble(),
+                    row.getBoolean("m"), row.getLong("T"))
+            }
+        }
+    }
+
     fun connectAggTrades(symbol: String) {
         if (closed.get() || sockets.containsKey(symbol)) return
         val request = Request.Builder()
