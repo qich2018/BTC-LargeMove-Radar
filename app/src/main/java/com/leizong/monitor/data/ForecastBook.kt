@@ -49,8 +49,8 @@ class ForecastBook(context: Context) {
         if (symbol != null) { where.append(" AND symbol=?"); args.add(symbol) }
         if (openedOnly) { where.append(" AND opened=1") }
         val c = store.readableDatabase.rawQuery(
-            "SELECT COUNT(*), SUM(CASE WHEN result=? THEN 1 ELSE 0 END), SUM(CASE WHEN result=? THEN 1 ELSE 0 END), SUM(CASE WHEN result=? THEN 1 ELSE 0 END) FROM forecasts WHERE $where",
-            (listOf(ForecastResult.CORRECT.name, ForecastResult.WRONG.name, ForecastResult.PENDING.name) + args).toTypedArray()
+            "SELECT SUM(CASE WHEN result IN (?, ?, ?) THEN 1 ELSE 0 END), SUM(CASE WHEN result=? THEN 1 ELSE 0 END), SUM(CASE WHEN result=? THEN 1 ELSE 0 END), SUM(CASE WHEN result=? THEN 1 ELSE 0 END) FROM forecasts WHERE $where",
+            (listOf(ForecastResult.CORRECT.name, ForecastResult.WRONG.name, ForecastResult.FLAT.name, ForecastResult.CORRECT.name, ForecastResult.WRONG.name, ForecastResult.PENDING.name) + args).toTypedArray()
         )
         c.use {
             it.moveToFirst()
