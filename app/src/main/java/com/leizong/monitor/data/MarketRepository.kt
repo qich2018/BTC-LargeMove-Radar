@@ -34,9 +34,10 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
         val cached = store.recentTrades(symbol)
         val list = trades.getOrPut(symbol) { mutableListOf() }
         synchronized(list) { list.clear(); list.addAll(cached) }
-        var startAt = (store.latestTradeTime(symbol) ?: (System.currentTimeMillis() - 12 * 60 * 60 * 1000L)) + 1L
+        val now = System.currentTimeMillis()
+        var startAt = maxOf((store.latestTradeTime(symbol) ?: 0L) + 1L, now - 30 * 60 * 1000L)
         var continueBackfill = true
-        repeat(10) {
+        repeat(50) {
             if (!continueBackfill) return@repeat
             val recovered = client.aggTrades(symbol, startAt, 1000)
             if (recovered.isEmpty()) {
