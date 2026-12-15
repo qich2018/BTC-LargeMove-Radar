@@ -57,6 +57,7 @@ private fun RadarApp() {
     var ethSignal by remember { mutableStateOf<Signal?>(null) }
     var forecasts by remember { mutableStateOf<List<Forecast>>(emptyList()) }
     var alerts by remember { mutableStateOf<List<Anomaly>>(emptyList()) }
+    var alertFilter by remember { mutableStateOf("全部") }
     var allStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
     var openedStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
     var btcStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
@@ -161,9 +162,17 @@ private fun RadarApp() {
                         }
                     }
                     1 -> {
-                        item { Text("异动预警中心", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
-                        if (alerts.isEmpty()) item { Text("暂无本地预警记录", color = Color.LightGray) }
-                        items(alerts, key = { "${it.symbol}-${it.type}-${it.at}" }) { a -> AlertCard(a) }
+                        item {
+                            Text("异动预警中心", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("全部", "BTC", "ETH").forEach { filter ->
+                                    FilterChip(selected = alertFilter == filter, onClick = { alertFilter = filter }, label = { Text(filter) })
+                                }
+                            }
+                        }
+                        val visibleAlerts = alerts.filter { alertFilter == "全部" || it.symbol.startsWith(alertFilter) }
+                        if (visibleAlerts.isEmpty()) item { Text("暂无符合条件的本地预警记录", color = Color.LightGray) }
+                        items(visibleAlerts, key = { "${it.symbol}-${it.type}-${it.at}" }) { a -> AlertCard(a) }
                     }
                     2 -> {
                         item { Text("今日总体预测成绩", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
