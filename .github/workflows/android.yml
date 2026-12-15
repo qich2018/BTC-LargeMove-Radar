@@ -1,6 +1,9 @@
 name: Build BTC Radar APK
 
 on:
+  push:
+    branches:
+      - v3.0-lei-zong-jian-kong-qi
   workflow_dispatch:
 
 jobs:
@@ -10,30 +13,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Extract Android project
-        run: |
-          mkdir source
-          ZIP=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
-          test -n "$ZIP"
-          unzip -q "$ZIP" -d source
-          PROJECT=$(find source -name settings.gradle.kts -print -quit)
-          test -n "$PROJECT"
-          cd "$(dirname "$PROJECT")"
-          gradle assembleDebug
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: BTC-LargeMove-Radar-APK
-          path: source/**/app/build/outputs/apk/debug/app-debug.apk
+          name: LeiZongJianKongQi-V3-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
