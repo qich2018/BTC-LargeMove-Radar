@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 /** User-started foreground monitor; Android power and service limits still apply. */
 class MonitorService : Service() {
@@ -22,6 +23,7 @@ class MonitorService : Service() {
     private var repository: MarketRepository? = null
     private var btcEnabled = true
     private var ethEnabled = true
+    private var monitorJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -40,7 +42,8 @@ class MonitorService : Service() {
         }
         btcEnabled = intent?.getBooleanExtra(EXTRA_BTC, true) ?: true
         ethEnabled = intent?.getBooleanExtra(EXTRA_ETH, true) ?: true
-        serviceScope.launch {
+        monitorJob?.cancel()
+        monitorJob = serviceScope.launch {
             try {
                 if (btcEnabled) repository?.warmup("BTCUSDT")
                 if (ethEnabled) repository?.warmup("ETHUSDT")
@@ -82,6 +85,7 @@ class MonitorService : Service() {
     }
 
     override fun onDestroy() {
+        monitorJob?.cancel()
         serviceScope.cancel()
         repository?.close()
         repository = null
