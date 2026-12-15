@@ -85,6 +85,10 @@ private fun RadarApp() {
         }
     }
 
+    DisposableEffect(repository) {
+        onDispose { repository.close() }
+    }
+
     LaunchedEffect(btcEnabled, ethEnabled) {
         preferences.edit().putBoolean("btc_enabled", btcEnabled).putBoolean("eth_enabled", ethEnabled).apply()
     }
