@@ -142,8 +142,8 @@ class MarketRepository(
     }
     fun actualPositions() = store.recentPositions()
 
-    fun stats(symbol: String? = null, openedOnly: Boolean = false) = forecastBook.todayStats(symbol, openedOnly)
-    fun historicalStats(symbol: String? = null, openedOnly: Boolean = false) = forecastBook.historicalStats(symbol, openedOnly)
+    fun stats(symbol: String? = null, openedOnly: Boolean = false) = if (openedOnly) store.positionStats(symbol) else forecastBook.todayStats(symbol)
+    fun historicalStats(symbol: String? = null, openedOnly: Boolean = false) = if (openedOnly) store.positionStats(symbol, false) else forecastBook.historicalStats(symbol)
     fun alerts() = store.recentAlerts()
     fun close() = client.close()
 }
