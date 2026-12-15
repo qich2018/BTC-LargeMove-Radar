@@ -16,6 +16,14 @@ class ForecastBook(context: Context) {
 
     fun setOpened(id: String, opened: Boolean) = store.markOpened(id, opened)
 
+    fun dueForecasts(symbol: String, now: Long = System.currentTimeMillis()): List<Forecast> {
+        val cursor = store.readableDatabase.rawQuery(
+            "SELECT id,symbol,direction,reference_price,score,created_at,expires_at,opened,result,verified_price FROM forecasts WHERE symbol=? AND result=? AND expires_at<=? ORDER BY expires_at ASC",
+            arrayOf(symbol, ForecastResult.PENDING.name, now.toString())
+        )
+        return cursor.use { c -> buildList { while (c.moveToNext()) add(c.toForecast()) } }
+    }
+
     fun verifyDue(symbol: String, price: Double, now: Long = System.currentTimeMillis()): List<Forecast> {
         val db = store.readableDatabase
         val cursor = db.rawQuery(
