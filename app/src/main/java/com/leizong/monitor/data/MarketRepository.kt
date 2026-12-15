@@ -5,7 +5,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
-class MarketRepository(context: Context, private val status: (String) -> Unit = {}) {
+class MarketRepository(
+    context: Context,
+    private val status: (String) -> Unit = {},
+    private val onLivePrice: (String, Double) -> Unit = { _, _ -> }
+) {
     private val store = LocalStore(context.applicationContext)
     private val forecastBook = ForecastBook(context.applicationContext)
     private val trades = ConcurrentHashMap<String, MutableList<TradeTick>>()
@@ -22,6 +26,7 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
             }
             if (batch.isNotEmpty()) store.saveTrades(batch)
         },
+        onTicker = onLivePrice,
         onStatus = status
     )
 
@@ -52,8 +57,9 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
                 else startAt = nextStart
             }
         }
+        client.connectTicker(symbol)
         client.connectAggTrades(symbol)
-        status("$symbol 初始K线已补齐，逐笔成交连接中")
+        status("$symbol 初始行情已补齐，实时价格与逐笔成交 WebSocket 连接中")
     }
 
     suspend fun ticker(symbol: String): Pair<Double, Double> = client.ticker(symbol)
