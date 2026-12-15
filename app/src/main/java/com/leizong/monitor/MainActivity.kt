@@ -156,7 +156,9 @@ private fun RadarApp() {
 
     LaunchedEffect(running, btcEnabled, ethEnabled) {
         if (!running) return@LaunchedEffect
-        connection = "正在读取行情；后台分析由前台服务负责"
+        connection = "正在连接 Binance 实时行情；后台分析由前台服务负责"
+        if (btcEnabled) repository.connectLiveStreams("BTCUSDT")
+        if (ethEnabled) repository.connectLiveStreams("ETHUSDT")
         while (isActive) {
             try {
                 if (btcEnabled) {
