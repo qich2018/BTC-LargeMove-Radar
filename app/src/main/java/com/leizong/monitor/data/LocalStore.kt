@@ -5,15 +5,33 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db", null, 1) {
+class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE forecasts(id TEXT PRIMARY KEY, symbol TEXT NOT NULL, direction TEXT NOT NULL, reference_price REAL NOT NULL, score INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, opened INTEGER NOT NULL DEFAULT 0, result TEXT NOT NULL, verified_price REAL)""")
         db.execSQL("""CREATE TABLE candles(symbol TEXT NOT NULL, interval TEXT NOT NULL, open_time INTEGER NOT NULL, open REAL, high REAL, low REAL, close REAL, volume REAL, taker_buy REAL, close_time INTEGER, PRIMARY KEY(symbol, interval, open_time))""")
         db.execSQL("""CREATE TABLE alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, kind TEXT NOT NULL, price REAL NOT NULL, reason TEXT NOT NULL, risk TEXT NOT NULL, created_at INTEGER NOT NULL)""")
         db.execSQL("CREATE INDEX idx_forecasts_created ON forecasts(created_at)")
         db.execSQL("CREATE INDEX idx_candles_time ON candles(open_time)")
+        db.execSQL("CREATE TABLE signals(symbol TEXT PRIMARY KEY, direction TEXT NOT NULL, score INTEGER NOT NULL, buy_ratio REAL NOT NULL, rsi REAL, macd REAL, reason TEXT NOT NULL, updated_at INTEGER NOT NULL)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("CREATE TABLE IF NOT EXISTS signals(symbol TEXT PRIMARY KEY, direction TEXT NOT NULL, score INTEGER NOT NULL, buy_ratio REAL NOT NULL, rsi REAL, macd REAL, reason TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+    }
+
+    @Synchronized fun saveSignal(symbol: String, signal: Signal, at: Long = System.currentTimeMillis()) {
+        val values = ContentValues().apply {
+            put("symbol", symbol); put("direction", signal.direction.name); put("score", signal.score); put("buy_ratio", signal.buyRatio)
+            if (signal.rsi == null) putNull("rsi") else put("rsi", signal.rsi)
+            if (signal.macdHistogram == null) putNull("macd") else put("macd", signal.macdHistogram)
+            put("reason", signal.reason); put("updated_at", at)
+        }
+        writableDatabase.insertWithOnConflict("signals", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun latestSignal(symbol: String): Signal? {
+        val c = readableDatabase.rawQuery("SELECT direction,score,buy_ratio,rsi,macd,reason FROM signals WHERE symbol=?", arrayOf(symbol))
+        return c.use { if (!it.moveToFirst()) null else Signal(Direction.valueOf(it.getString(0)), it.getInt(1), it.getDouble(2), if (it.isNull(3)) null else it.getDouble(3), if (it.isNull(4)) null else it.getDouble(4), it.getString(5)) }
+    }
 
     @Synchronized fun saveForecast(f: Forecast) {
         val v = ContentValues().apply {
