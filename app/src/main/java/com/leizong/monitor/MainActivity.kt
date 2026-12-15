@@ -2,6 +2,9 @@ package com.leizong.monitor
 
 import android.os.Bundle
 import android.content.Intent
+import androidx.core.content.ContextCompat
+import com.leizong.monitor.monitor.MonitorService
+import android.content.Intent
 import android.os.Build
 import com.leizong.monitor.monitor.MonitorService
 import androidx.activity.ComponentActivity
@@ -144,7 +147,16 @@ private fun RadarApp() {
                         item {
                             if (btcEnabled) CoinCard("BTC/USDT", btcPrice, btcChange, btcSignal, forecasts.firstOrNull { it.symbol == "BTCUSDT" })
                             if (ethEnabled) CoinCard("ETH/USDT", ethPrice, ethChange, ethSignal, forecasts.firstOrNull { it.symbol == "ETHUSDT" })
-                            Button(onClick = { running = !running }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = if (running) Red else Green)) {
+                            Button(onClick = {
+                                running = !running
+                                val serviceIntent = Intent(context, MonitorService::class.java).apply {
+                                    action = if (running) MonitorService.ACTION_START else MonitorService.ACTION_STOP
+                                    putExtra(MonitorService.EXTRA_BTC, btcEnabled)
+                                    putExtra(MonitorService.EXTRA_ETH, ethEnabled)
+                                }
+                                if (running) ContextCompat.startForegroundService(context, serviceIntent)
+                                else context.startService(serviceIntent)
+                            }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = if (running) Red else Green)) {
                                 Text(if (running) "停止监控" else "开始监控")
                             }
                             Text("评分为规则信号，不代表上涨概率；数据不足时保持观望。", color = Amber, fontSize = 11.sp)
