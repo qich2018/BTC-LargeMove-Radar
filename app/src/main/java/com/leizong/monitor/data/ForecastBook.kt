@@ -7,6 +7,8 @@ class ForecastBook(context: Context) {
     private val store = LocalStore(context)
 
     fun createIfSignal(symbol: String, signal: Signal, price: Double, now: Long = System.currentTimeMillis()): Forecast? {
+        val lastCreated = store.latestForecastCreatedAt(symbol)
+        if (lastCreated != null && now - lastCreated < ForecastVerifier.HORIZON_MS) return null
         val forecast = ForecastVerifier.create(symbol, signal, price, now) ?: return null
         store.saveForecast(forecast)
         return forecast
