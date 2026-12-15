@@ -70,6 +70,10 @@ class BinanceMarketClient(
         }
     }
 
+    suspend fun firstTradeAtOrAfter(symbol: String, targetTime: Long): TradeTick? {
+        return aggTrades(symbol, targetTime, 1000).firstOrNull { it.eventTime >= targetTime }
+    }
+
     suspend fun aggTrades(symbol: String, startTime: Long, limit: Int = 1000): List<TradeTick> = withContext(Dispatchers.IO) {
         val url = "https://api.binance.com/api/v3/aggTrades?symbol=$symbol&startTime=$startTime&limit=$limit"
         val response = http.newCall(Request.Builder().url(url).build()).execute()
