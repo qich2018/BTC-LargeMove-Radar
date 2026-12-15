@@ -1,0 +1,52 @@
+package com.leizong.monitor.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+
+class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE forecasts(id TEXT PRIMARY KEY, symbol TEXT NOT NULL, direction TEXT NOT NULL, reference_price REAL NOT NULL, score INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, opened INTEGER NOT NULL DEFAULT 0, result TEXT NOT NULL, verified_price REAL)""")
+        db.execSQL("""CREATE TABLE candles(symbol TEXT NOT NULL, interval TEXT NOT NULL, open_time INTEGER NOT NULL, open REAL, high REAL, low REAL, close REAL, volume REAL, taker_buy REAL, close_time INTEGER, PRIMARY KEY(symbol, interval, open_time))""")
+        db.execSQL("""CREATE TABLE alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, kind TEXT NOT NULL, price REAL NOT NULL, reason TEXT NOT NULL, risk TEXT NOT NULL, created_at INTEGER NOT NULL)""")
+        db.execSQL("CREATE INDEX idx_forecasts_created ON forecasts(created_at)")
+        db.execSQL("CREATE INDEX idx_candles_time ON candles(open_time)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+
+    @Synchronized fun saveForecast(f: Forecast) {
+        val v = ContentValues().apply {
+            put("id", f.id); put("symbol", f.symbol); put("direction", f.direction.name); put("reference_price", f.referencePrice)
+            put("score", f.score); put("created_at", f.createdAt); put("expires_at", f.expiresAt); put("opened", if (f.opened) 1 else 0)
+            put("result", f.result.name); if (f.verifiedPrice == null) putNull("verified_price") else put("verified_price", f.verifiedPrice)
+        }
+        writableDatabase.insertWithOnConflict("forecasts", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    @Synchronized fun markOpened(id: String, opened: Boolean) {
+        writableDatabase.execSQL("UPDATE forecasts SET opened=? WHERE id=?", arrayOf(if (opened) 1 else 0, id))
+    }
+
+    @Synchronized fun saveCandles(symbol: String, interval: String, candles: List<Candle>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            candles.forEach { c ->
+                val v = ContentValues().apply {
+                    put("symbol", symbol); put("interval", interval); put("open_time", c.openTime); put("open", c.open)
+                    put("high", c.high); put("low", c.low); put("close", c.close); put("volume", c.volume)
+                    put("taker_buy", c.takerBuyBaseVolume); put("close_time", c.closeTime)
+                }
+                db.insertWithOnConflict("candles", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.execSQL("DELETE FROM candles WHERE open_time < ?", arrayOf(System.currentTimeMillis() - 12 * 60 * 60 * 1000L))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    @Synchronized fun addAlert(symbol: String, kind: String, price: Double, reason: String, risk: String, at: Long = System.currentTimeMillis()) {
+        val v = ContentValues().apply { put("symbol", symbol); put("kind", kind); put("price", price); put("reason", reason); put("risk", risk); put("created_at", at) }
+        writableDatabase.insert("alerts", null, v)
+    }
+}
