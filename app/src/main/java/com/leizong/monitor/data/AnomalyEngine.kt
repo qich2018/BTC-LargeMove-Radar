@@ -6,10 +6,11 @@ data class Anomaly(val symbol: String, val type: String, val price: Double, val 
 
 object AnomalyEngine {
     fun evaluate(symbol: String, candles: List<Candle>, trades: List<TradeTick>, currentPrice: Double): List<Anomaly> {
-        if (candles.size < 600 || currentPrice <= 0.0) return emptyList()
-        val window = candles.takeLast(600)
-        val high = window.maxOf { it.high }
-        val low = window.minOf { it.low }
+        // Exclude the currently forming candle so its own high/low cannot mask a live breakout.
+        if (candles.size < 601 || currentPrice <= 0.0) return emptyList()
+        val completedWindow = candles.dropLast(1).takeLast(600)
+        val high = completedWindow.maxOf { it.high }
+        val low = completedWindow.minOf { it.low }
         val out = mutableListOf<Anomaly>()
         if (currentPrice > high) out += Anomaly(symbol, "突破10小时高点", currentPrice, "价格高于过去10小时已缓存K线最高价", "高")
         if (currentPrice < low) out += Anomaly(symbol, "跌破10小时低点", currentPrice, "价格低于过去10小时已缓存K线最低价", "高")
@@ -25,9 +26,9 @@ object AnomalyEngine {
                 if (ratio <= .30) out += Anomaly(symbol, "主动卖出占优", currentPrice, "最近100笔聚合成交主动卖出额占比达到70%以上", "中")
             }
         }
-        if (window.size >= 20) {
-            val base = window.takeLast(20).dropLast(1).map { it.volume }.average()
-            val latest = window.last().volume
+        if (completedWindow.size >= 20) {
+            val base = completedWindow.takeLast(20).dropLast(1).map { it.volume }.average()
+            val latest = completedWindow.last().volume
             if (base > 0 && latest > base * 3) out += Anomaly(symbol, "成交量异常放大", currentPrice, "最新完整K线成交量超过前19根均值3倍", "中")
         }
         val last = candles.takeLast(3)
