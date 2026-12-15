@@ -7,8 +7,24 @@ class ForecastBook(context: Context) {
     private val store = LocalStore(context)
 
     fun createIfSignal(symbol: String, signal: Signal, price: Double, now: Long = System.currentTimeMillis()): Forecast? {
-        val lastCreated = store.latestForecastCreatedAt(symbol)
-        if (lastCreated != null && now - lastCreated < ForecastVerifier.HORIZON_MS) return null
+        if (signal.direction == Direction.NEUTRAL) return null
+        val cursor = store.readableDatabase.rawQuery(
+            "SELECT direction,score,created_at FROM forecasts WHERE symbol=? ORDER BY created_at DESC LIMIT 1",
+            arrayOf(symbol)
+        )
+        val previous = cursor.use {
+            if (!it.moveToFirst()) null
+            else Triple(Direction.valueOf(it.getString(0)), it.getInt(1), it.getLong(2))
+        }
+        // Avoid duplicate records for an unchanged signal, but never suppress a genuine
+        // direction flip or a material score change: each such forecast gets its own ID
+        // and may overlap an older pending forecast.
+        if (previous != null) {
+            val sameDirection = previous.first == signal.direction
+            val smallScoreChange = kotlin.math.abs(previous.second - signal.score) < 2
+            val withinHorizon = now - previous.third < ForecastVerifier.HORIZON_MS
+            if (sameDirection && smallScoreChange && withinHorizon) return null
+        }
         val forecast = ForecastVerifier.create(symbol, signal, price, now) ?: return null
         store.saveForecast(forecast)
         return forecast
