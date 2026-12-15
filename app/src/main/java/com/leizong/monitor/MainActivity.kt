@@ -71,7 +71,9 @@ private fun RadarApp() {
         val serviceIntent = Intent(context, MonitorService::class.java)
         if (running) {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
+                serviceIntent.putExtra(MonitorService.EXTRA_BTC, btcEnabled)
+            serviceIntent.putExtra(MonitorService.EXTRA_ETH, ethEnabled)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
                 else context.startService(serviceIntent)
             } catch (_: Exception) {
                 connection = "后台服务启动失败，请检查通知与系统限制"
