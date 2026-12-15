@@ -62,6 +62,11 @@ class MarketRepository(
         status("$symbol 初始行情已补齐，实时价格与逐笔成交 WebSocket 连接中")
     }
 
+    fun connectLiveStreams(symbol: String) {
+        client.connectTicker(symbol)
+        client.connectAggTrades(symbol)
+    }
+
     suspend fun ticker(symbol: String): Pair<Double, Double> = client.ticker(symbol)
 
     private suspend fun backfillTradeGap(symbol: String) = withContext(Dispatchers.IO) {
