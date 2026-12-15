@@ -12,6 +12,7 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
     private val lastForecastAt = ConcurrentHashMap<String, Long>()
     private val lastAlertAt = ConcurrentHashMap<String, Long>()
     private val tradeBatchCounts = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private val lastTradeBackfillAt = ConcurrentHashMap<String, Long>()
     private val client = BinanceMarketClient(
         onTrade = { tick ->
             val list = trades.getOrPut(tick.symbol) { mutableListOf() }
@@ -57,7 +58,31 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
 
     suspend fun ticker(symbol: String): Pair<Double, Double> = client.ticker(symbol)
 
+    private suspend fun backfillTradeGap(symbol: String) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val previous = lastTradeBackfillAt[symbol] ?: 0L
+        if (now - previous < 120_000L) return@withContext
+        lastTradeBackfillAt[symbol] = now
+        var startAt = (store.latestTradeTime(symbol) ?: (now - 12 * 60 * 60 * 1000L)) + 1L
+        repeat(5) {
+            val recovered = client.aggTrades(symbol, startAt, 1000)
+            if (recovered.isEmpty()) return@withContext
+            store.saveTrades(recovered)
+            val list = trades.getOrPut(symbol) { mutableListOf() }
+            synchronized(list) {
+                val newest = list.lastOrNull()?.eventTime ?: 0L
+                list.addAll(recovered.filter { it.eventTime > newest })
+                list.sortBy { it.eventTime }
+                while (list.size > 2000) list.removeAt(0)
+            }
+            val next = recovered.last().eventTime + 1L
+            if (next <= startAt || recovered.size < 1000) return@withContext
+            startAt = next
+        }
+    }
+
     suspend fun analyze(symbol: String, currentPrice: Double): Signal = withContext(Dispatchers.Default) {
+        backfillTradeGap(symbol)
         val c1 = client.klines(symbol, "1m", 750)
         val c5 = client.klines(symbol, "5m", 80)
         val c15 = client.klines(symbol, "15m", 60)
