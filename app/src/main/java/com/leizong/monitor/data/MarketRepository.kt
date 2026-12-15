@@ -109,7 +109,7 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
                 forecastBook.completeVerification(due, historical.first, now)
             }
         }
-        AnomalyEngine.evaluate(symbol, c1, ticks, currentPrice).forEach { anomaly ->
+        AnomalyEngine.evaluate(symbol, c1, ticks, currentPrice, rollingFlow).forEach { anomaly ->
             val key = "${anomaly.symbol}:${anomaly.type}"
             val previous = lastAlertAt[key] ?: 0L
             if (now - previous >= 60_000L) {
