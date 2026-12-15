@@ -54,6 +54,22 @@ class BinanceMarketClient(
         }
     }
 
+    suspend fun minuteCloseAt(symbol: String, targetTime: Long): Pair<Double, Long>? = withContext(Dispatchers.IO) {
+        val minuteStart = targetTime / 60_000L * 60_000L
+        val url = "https://api.binance.com/api/v3/klines?symbol=$symbol&interval=1m&startTime=$minuteStart&limit=1"
+        val response = http.newCall(Request.Builder().url(url).build()).execute()
+        response.use {
+            if (!it.isSuccessful) error("Binance historical kline HTTP ${it.code}")
+            val rows = JSONArray(it.body?.string() ?: "[]")
+            if (rows.length() == 0) return@withContext null
+            val row = rows.getJSONArray(0)
+            val openTime = row.getLong(0)
+            val closeTime = row.getLong(6)
+            if (openTime > targetTime || closeTime < targetTime) return@withContext null
+            row.getString(4).toDouble() to closeTime
+        }
+    }
+
     suspend fun aggTrades(symbol: String, startTime: Long, limit: Int = 1000): List<TradeTick> = withContext(Dispatchers.IO) {
         val url = "https://api.binance.com/api/v3/aggTrades?symbol=$symbol&startTime=$startTime&limit=$limit"
         val response = http.newCall(Request.Builder().url(url).build()).execute()
