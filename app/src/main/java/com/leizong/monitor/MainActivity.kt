@@ -104,10 +104,12 @@ private fun RadarApp() {
                 if (btcEnabled) {
                     val (p, c) = repository.ticker("BTCUSDT")
                     btcPrice = p; btcChange = c
+                    btcSignal = withContext(Dispatchers.IO) { repository.latestSignal("BTCUSDT") }
                 }
                 if (ethEnabled) {
                     val (p, c) = repository.ticker("ETHUSDT")
                     ethPrice = p; ethChange = c
+                    ethSignal = withContext(Dispatchers.IO) { repository.latestSignal("ETHUSDT") }
                 }
                 connection = "Binance 公共行情已连接"
                 lastUpdate = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
