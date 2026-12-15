@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class BinanceMarketClient(
     private val onTrade: (TradeTick) -> Unit,
+    private val onTicker: (String, Double) -> Unit,
     private val onStatus: (String) -> Unit
 ) {
     private val http = OkHttpClient.Builder()
@@ -25,7 +26,9 @@ class BinanceMarketClient(
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
     private val sockets = ConcurrentHashMap<String, WebSocket>()
+    private val tickerSockets = ConcurrentHashMap<String, WebSocket>()
     private val retryCounts = ConcurrentHashMap<String, Int>()
+    private val tickerRetryCounts = ConcurrentHashMap<String, Int>()
     private val retryScheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val closed = AtomicBoolean(false)
 
@@ -88,6 +91,54 @@ class BinanceMarketClient(
         }
     }
 
+
+    fun connectTicker(symbol: String) {
+        if (closed.get() || tickerSockets.containsKey(symbol)) return
+        val request = Request.Builder()
+            .url("wss://stream.binance.com:9443/ws/${symbol.lowercase()}@ticker")
+            .build()
+        val socket = http.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                tickerRetryCounts.remove(symbol)
+                tickerSockets[symbol] = webSocket
+                onStatus("$symbol 实时价格推送已连接")
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                try {
+                    val j = JSONObject(text)
+                    onTicker(symbol, j.getString("c").toDouble())
+                } catch (_: Exception) {
+                    onStatus("$symbol 实时价格解析异常")
+                }
+            }
+
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {}
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
+                tickerSockets.remove(symbol, webSocket)
+                onStatus("$symbol 实时价格流中断，准备重连")
+                scheduleTickerReconnect(symbol)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                tickerSockets.remove(symbol, webSocket)
+                if (!closed.get()) scheduleTickerReconnect(symbol)
+            }
+        })
+        tickerSockets.putIfAbsent(symbol, socket)
+    }
+
+    private fun scheduleTickerReconnect(symbol: String) {
+        if (closed.get()) return
+        val attempt = (tickerRetryCounts[symbol] ?: 0) + 1
+        tickerRetryCounts[symbol] = attempt
+        val delaySeconds = (1L shl attempt.coerceAtMost(6)).coerceAtMost(60L)
+        retryScheduler.schedule({
+            if (!closed.get() && !tickerSockets.containsKey(symbol)) connectTicker(symbol)
+        }, delaySeconds, TimeUnit.SECONDS)
+    }
+
     fun connectAggTrades(symbol: String) {
         if (closed.get() || sockets.containsKey(symbol)) return
         val request = Request.Builder()
@@ -141,7 +192,9 @@ class BinanceMarketClient(
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         sockets.values.forEach { it.close(1000, "monitor stopped") }
+        tickerSockets.values.forEach { it.close(1000, "monitor stopped") }
         sockets.clear()
+        tickerSockets.clear()
         retryScheduler.shutdownNow()
         // Keep OkHttp's dispatcher reusable for in-flight REST calls; the repository is recreated on restart.
     }
