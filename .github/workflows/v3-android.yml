@@ -24,7 +24,7 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             echo "Gradle build attempt $attempt/3"
-            if gradle assembleDebug --stacktrace --no-daemon; then
+            if gradle testDebugUnitTest assembleDebug --stacktrace --no-daemon; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
