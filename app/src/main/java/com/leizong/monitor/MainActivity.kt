@@ -98,24 +98,16 @@ private fun RadarApp() {
 
     LaunchedEffect(running, btcEnabled, ethEnabled) {
         if (!running) return@LaunchedEffect
-        try {
-            if (btcEnabled) repository.warmup("BTCUSDT")
-            if (ethEnabled) repository.warmup("ETHUSDT")
-            connection = "Binance 行情连接中"
-        } catch (e: Exception) {
-            connection = "初始化失败：${e.message ?: "网络错误"}"
-        }
+        connection = "正在读取行情；后台分析由前台服务负责"
         while (isActive) {
             try {
                 if (btcEnabled) {
                     val (p, c) = repository.ticker("BTCUSDT")
                     btcPrice = p; btcChange = c
-                    btcSignal = repository.analyze("BTCUSDT", p)
                 }
                 if (ethEnabled) {
                     val (p, c) = repository.ticker("ETHUSDT")
                     ethPrice = p; ethChange = c
-                    ethSignal = repository.analyze("ETHUSDT", p)
                 }
                 connection = "Binance 公共行情已连接"
                 lastUpdate = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
@@ -185,7 +177,7 @@ private fun RadarApp() {
                         item { SettingSwitch("ETH 监控", ethEnabled) { ethEnabled = it } }
                         item { SettingSwitch("监控运行", running) { running = it } }
                         item { Text("数据源：Binance 公共行情，不需要 API Key。刷新周期约30秒；成交流通过 WebSocket。", color = Color.LightGray) }
-                        item { Text("前台服务已接入；Android 省电策略可能限制后台运行，仍需真机验证。断线历史成交补齐尚未完成。", color = Amber) }
+                        item { Text("后台服务负责分析和预测；本页面读取实时价格。Android 省电策略可能限制后台运行，仍需真机验证。", color = Amber) }
                     }
                 }
                 item { Spacer(Modifier.height(12.dp)) }
