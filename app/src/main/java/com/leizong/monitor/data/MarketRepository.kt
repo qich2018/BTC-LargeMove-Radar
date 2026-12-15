@@ -14,7 +14,12 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
     private val client = BinanceMarketClient(
         onTrade = { tick ->
             val list = trades.getOrPut(tick.symbol) { mutableListOf() }
-            synchronized(list) { list.add(tick); while (list.size > 2000) list.removeAt(0) }
+            val batch = synchronized(list) {
+                list.add(tick)
+                while (list.size > 2000) list.removeAt(0)
+                if (list.size % 25 == 0) list.takeLast(25).toList() else emptyList()
+            }
+            if (batch.isNotEmpty()) store.saveTrades(batch)
         },
         onStatus = status
     )
@@ -23,6 +28,16 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
         for (interval in listOf("1m", "5m", "15m")) {
             val candles = client.klines(symbol, interval, 750)
             store.saveCandles(symbol, interval, candles)
+        }
+        val cached = store.recentTrades(symbol)
+        val list = trades.getOrPut(symbol) { mutableListOf() }
+        synchronized(list) { list.clear(); list.addAll(cached) }
+        val startAt = (store.latestTradeTime(symbol) ?: (System.currentTimeMillis() - 12 * 60 * 60 * 1000L)) + 1L
+        val recovered = client.aggTrades(symbol, startAt, 1000)
+        store.saveTrades(recovered)
+        synchronized(list) {
+            list.addAll(recovered)
+            while (list.size > 2000) list.removeAt(0)
         }
         client.connectAggTrades(symbol)
         status("$symbol 初始K线已补齐，逐笔成交连接中")
