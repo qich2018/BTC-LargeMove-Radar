@@ -49,4 +49,13 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db",
         val v = ContentValues().apply { put("symbol", symbol); put("kind", kind); put("price", price); put("reason", reason); put("risk", risk); put("created_at", at) }
         writableDatabase.insert("alerts", null, v)
     }
+
+    fun recentAlerts(limit: Int = 100): List<Anomaly> {
+        val c = readableDatabase.rawQuery("SELECT symbol,kind,price,reason,risk,created_at FROM alerts ORDER BY created_at DESC LIMIT ?", arrayOf(limit.toString()))
+        return c.use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(Anomaly(cursor.getString(0), cursor.getString(1), cursor.getDouble(2), cursor.getString(3), cursor.getString(4), cursor.getLong(5)))
+            }
+        }
+    }
 }
