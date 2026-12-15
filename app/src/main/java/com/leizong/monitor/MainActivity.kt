@@ -59,6 +59,10 @@ private fun RadarApp() {
     var alerts by remember { mutableStateOf<List<Anomaly>>(emptyList()) }
     var allStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
     var openedStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
+    var btcStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
+    var ethStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
+    var btcOpenedStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
+    var ethOpenedStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
     var btcEnabled by remember { mutableStateOf(true) }
     var ethEnabled by remember { mutableStateOf(true) }
     var lastUpdate by remember { mutableStateOf("等待数据") }
@@ -86,11 +90,17 @@ private fun RadarApp() {
             val a = repository.alerts()
             val s1 = repository.stats()
             val s2 = repository.stats(openedOnly = true)
+            val bs = repository.stats("BTCUSDT")
+            val es = repository.stats("ETHUSDT")
+            val bos = repository.stats("BTCUSDT", openedOnly = true)
+            val eos = repository.stats("ETHUSDT", openedOnly = true)
             withContext(Dispatchers.Main) {
                 forecasts = f
                 alerts = a
                 allStats = s1
                 openedStats = s2
+                btcStats = bs; ethStats = es
+                btcOpenedStats = bos; ethOpenedStats = eos
             }
         }
     }
