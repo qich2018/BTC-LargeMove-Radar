@@ -39,6 +39,7 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
         store.saveCandles(symbol, "15m", c15)
         val ticks = trades[symbol]?.let { synchronized(it) { it.toList() } } ?: emptyList()
         val signal = SignalEngine.evaluate(c1, c5, c15, ticks)
+        store.saveSignal(symbol, signal)
         val now = System.currentTimeMillis()
         val last = lastForecastAt[symbol] ?: 0L
         if (now - last >= ForecastVerifier.HORIZON_MS && signal.direction != Direction.NEUTRAL) {
@@ -56,6 +57,7 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
         signal
     }
 
+    fun latestSignal(symbol: String) = store.latestSignal(symbol)
     fun forecasts() = forecastBook.recent()
     fun markOpened(id: String, opened: Boolean) = forecastBook.setOpened(id, opened)
     fun stats(symbol: String? = null, openedOnly: Boolean = false) = forecastBook.todayStats(symbol, openedOnly)
