@@ -64,10 +64,15 @@ private fun RadarApp() {
     var ethStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
     var btcOpenedStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
     var ethOpenedStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
-    var btcEnabled by remember { mutableStateOf(true) }
-    var ethEnabled by remember { mutableStateOf(true) }
+    val preferences = remember { context.getSharedPreferences("radar_settings", android.content.Context.MODE_PRIVATE) }
+    var btcEnabled by remember { mutableStateOf(preferences.getBoolean("btc_enabled", true)) }
+    var ethEnabled by remember { mutableStateOf(preferences.getBoolean("eth_enabled", true)) }
     var lastUpdate by remember { mutableStateOf("等待数据") }
     val repository = remember { MarketRepository(context.applicationContext) { msg -> connection = msg } }
+
+    LaunchedEffect(btcEnabled, ethEnabled) {
+        preferences.edit().putBoolean("btc_enabled", btcEnabled).putBoolean("eth_enabled", ethEnabled).apply()
+    }
 
     LaunchedEffect(running, btcEnabled, ethEnabled) {
         val serviceIntent = Intent(context, MonitorService::class.java)
@@ -193,8 +198,9 @@ private fun RadarApp() {
                         item { SettingSwitch("BTC 监控", btcEnabled) { btcEnabled = it } }
                         item { SettingSwitch("ETH 监控", ethEnabled) { ethEnabled = it } }
                         item { SettingSwitch("监控运行", running) { running = it } }
-                        item { Text("数据源：Binance 公共行情，不需要 API Key。刷新周期约30秒；成交流通过 WebSocket。", color = Color.LightGray) }
-                        item { Text("后台服务负责分析和预测；本页面读取实时价格。Android 省电策略可能限制后台运行，仍需真机验证。", color = Amber) }
+                        item { Text("数据源：Binance 公共行情，不需要 API Key。价格轮询约30秒；成交通过 WebSocket。", color = Color.LightGray) }
+                        item { Text("BTC/ETH开关保存在本机。后台服务使用 Android 前台通知运行。请允许通知，并按手机系统说明调整电池优化；系统仍可能限制后台运行。", color = Amber)
+                        item { Text("当前版本尚未提供声音报警、音量调节和系统 VPN 状态读取。", color = Amber) } }
                     }
                 }
                 item { Spacer(Modifier.height(12.dp)) }
