@@ -18,6 +18,16 @@ class BinanceMarketClient(
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     private val sockets = mutableMapOf<String, WebSocket>()
 
+    suspend fun ticker(symbol: String): Pair<Double, Double> = withContext(Dispatchers.IO) {
+        val url = "https://api.binance.com/api/v3/ticker/24hr?symbol=$symbol"
+        val response = http.newCall(Request.Builder().url(url).build()).execute()
+        response.use {
+            if (!it.isSuccessful) error("Binance ticker HTTP ${it.code}")
+            val j = JSONObject(it.body?.string() ?: "{}")
+            j.getString("lastPrice").toDouble() to j.getString("priceChangePercent").toDouble()
+        }
+    }
+
     suspend fun klines(symbol: String, interval: String, limit: Int = 750): List<Candle> = withContext(Dispatchers.IO) {
         val url = "https://api.binance.com/api/v3/klines?symbol=$symbol&interval=$interval&limit=$limit"
         val response = http.newCall(Request.Builder().url(url).build()).execute()
