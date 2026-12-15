@@ -7,7 +7,7 @@ import kotlin.math.abs
  * A signal is withheld until enough candles and trade flow are available.
  */
 object SignalEngine {
-    fun evaluate(candles1m: List<Candle>, candles5m: List<Candle>, candles15m: List<Candle>, trades: List<TradeTick>, now: Long = System.currentTimeMillis()): Signal {
+    fun evaluate(candles1m: List<Candle>, candles5m: List<Candle>, candles15m: List<Candle>, trades: List<TradeTick>, now: Long = System.currentTimeMillis(), tradeFlow: TradeFlow? = null): Signal {
         val completed1m = candles1m.dropLast(1)
         val tenHour = completed1m.takeLast(600)
         val high10h = tenHour.takeIf { it.size >= 600 }?.maxOf { it.high }
@@ -15,11 +15,16 @@ object SignalEngine {
         val volumeBase = tenHour.takeIf { it.size >= 20 }?.dropLast(1)?.takeLast(19)?.map { it.volume }?.average()
         val volumeRatio = if (volumeBase != null && volumeBase > 0.0 && tenHour.isNotEmpty()) tenHour.last().volume / volumeBase else null
         val recentTrades = trades.filter { it.eventTime >= now - 30 * 60 * 1000L && it.eventTime <= now }
-        if (candles1m.size < 30 || candles5m.size < 8 || candles15m.size < 4 || recentTrades.size < 20) {
+        val flow = tradeFlow ?: TradeFlow(
+            recentTrades.filter { it.isAggressiveBuy }.sumOf { it.quoteQuantity },
+            recentTrades.filterNot { it.isAggressiveBuy }.sumOf { it.quoteQuantity },
+            recentTrades.size
+        )
+        if (candles1m.size < 30 || candles5m.size < 8 || candles15m.size < 4 || flow.tradeCount < 20) {
             return Signal(Direction.NEUTRAL, 0, 0.5, null, null, "数据不足，等待更多真实行情", high10h, low10h, volumeRatio)
         }
-        val buy = recentTrades.filter { it.isAggressiveBuy }.sumOf { it.quoteQuantity }
-        val sell = recentTrades.filterNot { it.isAggressiveBuy }.sumOf { it.quoteQuantity }
+        val buy = flow.buyQuote
+        val sell = flow.sellQuote
         val flowTotal = buy + sell
         if (flowTotal <= 0.0) return Signal(Direction.NEUTRAL, 0, 0.5, null, null, "成交额不足", high10h, low10h, volumeRatio)
         val buyRatio = buy / flowTotal
