@@ -9,6 +9,8 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
     private val store = LocalStore(context.applicationContext)
     private val forecastBook = ForecastBook(context.applicationContext)
     private val trades = ConcurrentHashMap<String, MutableList<TradeTick>>()
+    private val lastForecastAt = ConcurrentHashMap<String, Long>()
+    private val lastAlertAt = ConcurrentHashMap<String, Long>()
     private val client = BinanceMarketClient(
         onTrade = { tick ->
             val list = trades.getOrPut(tick.symbol) { mutableListOf() }
@@ -26,6 +28,8 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
         status("$symbol 初始K线已补齐，逐笔成交连接中")
     }
 
+    suspend fun ticker(symbol: String): Pair<Double, Double> = client.ticker(symbol)
+
     suspend fun analyze(symbol: String, currentPrice: Double): Signal = withContext(Dispatchers.Default) {
         val c1 = client.klines(symbol, "1m", 120)
         val c5 = client.klines(symbol, "5m", 80)
@@ -35,10 +39,19 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
         store.saveCandles(symbol, "15m", c15)
         val ticks = trades[symbol]?.let { synchronized(it) { it.toList() } } ?: emptyList()
         val signal = SignalEngine.evaluate(c1, c5, c15, ticks)
-        forecastBook.createIfSignal(symbol, signal, currentPrice)
-        forecastBook.verifyDue(symbol, currentPrice)
-        AnomalyEngine.evaluate(symbol, c1, ticks, currentPrice).forEach {
-            store.addAlert(it.symbol, it.type, it.price, it.reason, it.risk, it.at)
+        val now = System.currentTimeMillis()
+        val last = lastForecastAt[symbol] ?: 0L
+        if (now - last >= ForecastVerifier.HORIZON_MS && signal.direction != Direction.NEUTRAL) {
+            if (forecastBook.createIfSignal(symbol, signal, currentPrice, now) != null) lastForecastAt[symbol] = now
+        }
+        forecastBook.verifyDue(symbol, currentPrice, now)
+        AnomalyEngine.evaluate(symbol, c1, ticks, currentPrice).forEach { anomaly ->
+            val key = "${anomaly.symbol}:${anomaly.type}"
+            val previous = lastAlertAt[key] ?: 0L
+            if (now - previous >= 60_000L) {
+                store.addAlert(anomaly.symbol, anomaly.type, anomaly.price, anomaly.reason, anomaly.risk, anomaly.at)
+                lastAlertAt[key] = now
+            }
         }
         signal
     }
