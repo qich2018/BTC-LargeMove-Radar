@@ -60,6 +60,7 @@ private fun RadarApp() {
     var btcSignal by remember { mutableStateOf<Signal?>(null) }
     var ethSignal by remember { mutableStateOf<Signal?>(null) }
     var forecasts by remember { mutableStateOf<List<Forecast>>(emptyList()) }
+    var actualPositions by remember { mutableStateOf<List<ActualPosition>>(emptyList()) }
     var alerts by remember { mutableStateOf<List<Anomaly>>(emptyList()) }
     var alertFilter by remember { mutableStateOf("全部") }
     var allStats by remember { mutableStateOf(AccuracyStats(0, 0, 0, null)) }
@@ -123,6 +124,7 @@ private fun RadarApp() {
     fun refreshHistory() {
         scope.launch(Dispatchers.IO) {
             val f = repository.forecasts()
+            val positions = repository.actualPositions()
             val a = repository.alerts()
             val s1 = repository.stats()
             val s2 = repository.stats(openedOnly = true)
@@ -134,6 +136,7 @@ private fun RadarApp() {
             val los = repository.historicalStats(openedOnly = true)
             withContext(Dispatchers.Main) {
                 forecasts = f
+                actualPositions = positions
                 alerts = a
                 allStats = s1
                 openedStats = s2
@@ -206,8 +209,18 @@ private fun RadarApp() {
                         }
                         item { Text("最近预测", color = Color.White, fontWeight = FontWeight.Bold) }
                         items(forecasts.take(10), key = { it.id }) { f ->
-                            ForecastCard(f, onOpened = { repository.markOpened(f.id, true); refreshHistory() }, onNotOpened = { repository.markOpened(f.id, false); refreshHistory() })
+                            ForecastCard(
+                                f,
+                                onOpened = {
+                                    val price = if (f.symbol == "BTCUSDT") btcPrice else ethPrice
+                                    if (price > 0.0) repository.openActualPosition(f.symbol, f.direction, price)
+                                    refreshHistory()
+                                },
+                                onNotOpened = { repository.markOpened(f.id, false); refreshHistory() }
+                            )
                         }
+                        item { Text("我的实际开仓记录（独立30分钟结算）", color = Color.White, fontWeight = FontWeight.Bold) }
+                        items(actualPositions.take(10), key = { "position-" + it.id }) { position -> ActualPositionCard(position, clockNow) }
                     }
                     1 -> {
                         item {
@@ -291,6 +304,25 @@ private fun ForecastCard(f: Forecast, onOpened: () -> Unit, onNotOpened: () -> U
                 OutlinedButton(onClick = onOpened) { Text("开仓") }
                 OutlinedButton(onClick = onNotOpened) { Text("未开仓") }
             } else Text("验证价格：${f.verifiedPrice ?: "--"}", color = Color.LightGray, fontSize = 11.sp)
+        }
+    }
+}
+
+
+@Composable
+private fun ActualPositionCard(position: ActualPosition, now: Long) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(position.symbol + " · 实际开仓 · " + position.direction.label(), color = position.direction.color(), fontWeight = FontWeight.Bold)
+            Text("开仓价：" + position.entryPrice, color = Color.LightGray, fontSize = 12.sp)
+            Text("开仓：" + timeText(position.openedAt) + " · 计划结算：" + timeText(position.expiresAt), color = Color.LightGray, fontSize = 11.sp)
+            if (position.result == ForecastResult.PENDING) {
+                val remain = ((position.expiresAt - now).coerceAtLeast(0) / 1000)
+                Text("实际开仓倒计时：%02d:%02d".format(remain / 60, remain % 60), color = Cyan)
+                Text("待到期后用 Binance 成交价自动结算", color = Amber, fontSize = 11.sp)
+            } else {
+                Text("结算：" + position.result.label() + " · 结算价：" + (position.exitPrice ?: "--"), color = if(position.result == ForecastResult.CORRECT) Green else Amber)
+            }
         }
     }
 }
