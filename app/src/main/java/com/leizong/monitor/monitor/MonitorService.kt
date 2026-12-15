@@ -8,7 +8,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import com.leizong.monitor.data.MarketRepository
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,84 +16,85 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/**
- * User-initiated foreground market monitor. Android battery policy and OEM task killers
- * can still interrupt foreground services; the UI must never promise uninterrupted operation.
- */
+/** User-started foreground monitor; Android power and service limits still apply. */
 class MonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var repository: MarketRepository? = null
+    private var btcEnabled = true
+    private var ethEnabled = true
 
     override fun onCreate() {
         super.onCreate()
-        createChannel()
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, "雷总监控器后台监控", NotificationManager.IMPORTANCE_LOW)
+        )
         startForeground(NOTIFICATION_ID, buildNotification("正在初始化行情连接"))
-        repository = MarketRepository(applicationContext) { updateNotification(it) }
+        repository = MarketRepository(applicationContext) { status -> updateNotification(status) }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        btcEnabled = intent?.getBooleanExtra(EXTRA_BTC, true) ?: true
+        ethEnabled = intent?.getBooleanExtra(EXTRA_ETH, true) ?: true
         serviceScope.launch {
-            val repo = repository ?: return@launch
-            val symbols = listOf("BTCUSDT", "ETHUSDT")
-            symbols.forEach { symbol ->
-                try { repo.warmup(symbol) } catch (e: Exception) { updateNotification("$symbol 初始化失败，稍后重试") }
+            try {
+                if (btcEnabled) repository?.warmup("BTCUSDT")
+                if (ethEnabled) repository?.warmup("ETHUSDT")
+            } catch (_: Exception) {
+                updateNotification("初始化失败，后台将继续重试")
             }
             while (isActive) {
-                for (symbol in symbols) {
-                    try {
-                        val (price, _) = repo.ticker(symbol)
-                        repo.analyze(symbol, price)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        updateNotification("$symbol 网络异常，等待自动恢复")
+                try {
+                    if (btcEnabled) {
+                        val (price, _) = repository!!.ticker("BTCUSDT")
+                        repository!!.analyze("BTCUSDT", price)
                     }
+                    if (ethEnabled) {
+                        val (price, _) = repository!!.ticker("ETHUSDT")
+                        repository!!.analyze("ETHUSDT", price)
+                    }
+                    updateNotification("BTC/ETH 监控运行中")
+                } catch (_: Exception) {
+                    updateNotification("网络异常 · 正在自动恢复")
                 }
                 delay(30_000)
             }
         }
+        return START_STICKY
     }
 
-    private fun createChannel() {
+    private fun buildNotification(message: String): Notification =
         if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "雷总监控器后台监控", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
-    }
-
-    private fun buildNotification(message: String): Notification {
-        return if (Build.VERSION.SDK_INT >= 26) {
-            Notification.Builder(this, CHANNEL)
-                .setContentTitle("雷总监控器")
-                .setContentText(message)
-                .setSmallIcon(android.R.drawable.ic_menu_view)
-                .setOngoing(true)
-                .build()
+            Notification.Builder(this, CHANNEL).setContentTitle("雷总监控器后台监控")
+                .setContentText(message).setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).build()
         } else {
             @Suppress("DEPRECATION")
-            Notification.Builder(this)
-                .setContentTitle("雷总监控器")
-                .setContentText(message)
-                .setSmallIcon(android.R.drawable.ic_menu_view)
-                .setOngoing(true)
-                .build()
+            Notification.Builder(this).setContentTitle("雷总监控器后台监控")
+                .setContentText(message).setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).build()
         }
-    }
 
     private fun updateNotification(message: String) {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(message))
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(message.take(100)))
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
-
     override fun onDestroy() {
+        serviceScope.cancel()
         repository?.close()
         repository = null
-        serviceScope.cancel()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        const val ACTION_START = "com.leizong.monitor.action.START"
+        const val ACTION_STOP = "com.leizong.monitor.action.STOP"
+        const val EXTRA_BTC = "extra_btc_enabled"
+        const val EXTRA_ETH = "extra_eth_enabled"
         private const val CHANNEL = "lei_monitor_service"
         private const val NOTIFICATION_ID = 3001
     }
