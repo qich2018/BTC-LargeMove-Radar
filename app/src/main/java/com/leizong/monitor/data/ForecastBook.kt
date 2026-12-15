@@ -24,6 +24,12 @@ class ForecastBook(context: Context) {
         return cursor.use { c -> buildList { while (c.moveToNext()) add(c.toForecast()) } }
     }
 
+    fun completeVerification(forecast: Forecast, price: Double, now: Long = System.currentTimeMillis()): Forecast {
+        val verified = ForecastVerifier.verify(forecast, price, now)
+        if (verified.result != ForecastResult.PENDING) store.saveForecast(verified)
+        return verified
+    }
+
     fun verifyDue(symbol: String, price: Double, now: Long = System.currentTimeMillis()): List<Forecast> {
         val db = store.readableDatabase
         val cursor = db.rawQuery(
