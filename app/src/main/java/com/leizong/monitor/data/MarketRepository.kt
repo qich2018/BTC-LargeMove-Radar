@@ -31,7 +31,7 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
     suspend fun ticker(symbol: String): Pair<Double, Double> = client.ticker(symbol)
 
     suspend fun analyze(symbol: String, currentPrice: Double): Signal = withContext(Dispatchers.Default) {
-        val c1 = client.klines(symbol, "1m", 120)
+        val c1 = client.klines(symbol, "1m", 750)
         val c5 = client.klines(symbol, "5m", 80)
         val c15 = client.klines(symbol, "15m", 60)
         store.saveCandles(symbol, "1m", c1)
