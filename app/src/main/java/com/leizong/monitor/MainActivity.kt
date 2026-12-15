@@ -199,8 +199,8 @@ private fun RadarApp() {
                         item { SettingSwitch("ETH 监控", ethEnabled) { ethEnabled = it } }
                         item { SettingSwitch("监控运行", running) { running = it } }
                         item { Text("数据源：Binance 公共行情，不需要 API Key。价格轮询约30秒；成交通过 WebSocket。", color = Color.LightGray) }
-                        item { Text("BTC/ETH开关保存在本机。后台服务使用 Android 前台通知运行。请允许通知，并按手机系统说明调整电池优化；系统仍可能限制后台运行。", color = Amber)
-                        item { Text("当前版本尚未提供声音报警、音量调节和系统 VPN 状态读取。", color = Amber) } }
+                        item { Text("BTC/ETH开关保存在本机。后台服务使用 Android 前台通知运行。请允许通知，并按手机系统说明调整电池优化；系统仍可能限制后台运行。", color = Amber) }
+                        item { Text("当前版本尚未提供声音报警、音量调节和系统 VPN 状态读取。", color = Amber) }
                     }
                 }
                 item { Spacer(Modifier.height(12.dp)) }
