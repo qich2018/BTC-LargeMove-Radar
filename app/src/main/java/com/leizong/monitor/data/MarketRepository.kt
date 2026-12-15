@@ -34,17 +34,22 @@ class MarketRepository(context: Context, private val status: (String) -> Unit = 
         val list = trades.getOrPut(symbol) { mutableListOf() }
         synchronized(list) { list.clear(); list.addAll(cached) }
         var startAt = (store.latestTradeTime(symbol) ?: (System.currentTimeMillis() - 12 * 60 * 60 * 1000L)) + 1L
+        var continueBackfill = true
         repeat(10) {
+            if (!continueBackfill) return@repeat
             val recovered = client.aggTrades(symbol, startAt, 1000)
-            if (recovered.isEmpty()) return@repeat
-            store.saveTrades(recovered)
-            synchronized(list) {
-                list.addAll(recovered)
-                while (list.size > 2000) list.removeAt(0)
+            if (recovered.isEmpty()) {
+                continueBackfill = false
+            } else {
+                store.saveTrades(recovered)
+                synchronized(list) {
+                    list.addAll(recovered)
+                    while (list.size > 2000) list.removeAt(0)
+                }
+                val nextStart = recovered.last().eventTime + 1L
+                if (nextStart <= startAt || recovered.size < 1000) continueBackfill = false
+                else startAt = nextStart
             }
-            val nextStart = recovered.last().eventTime + 1L
-            if (nextStart <= startAt || recovered.size < 1000) return@repeat
-            startAt = nextStart
         }
         client.connectAggTrades(symbol)
         status("$symbol 初始K线已补齐，逐笔成交连接中")
