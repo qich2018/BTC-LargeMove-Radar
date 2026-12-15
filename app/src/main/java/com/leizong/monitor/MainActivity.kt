@@ -163,12 +163,14 @@ private fun RadarApp() {
             try {
                 if (btcEnabled) {
                     val (p, c) = repository.ticker("BTCUSDT")
-                    btcPrice = p; btcChange = c
+                    if (btcPrice <= 0.0) btcPrice = p
+                    btcChange = c
                     btcSignal = withContext(Dispatchers.IO) { repository.latestSignal("BTCUSDT") }
                 }
                 if (ethEnabled) {
                     val (p, c) = repository.ticker("ETHUSDT")
-                    ethPrice = p; ethChange = c
+                    if (ethPrice <= 0.0) ethPrice = p
+                    ethChange = c
                     ethSignal = withContext(Dispatchers.IO) { repository.latestSignal("ETHUSDT") }
                 }
                 connection = "Binance 公共行情已连接"
