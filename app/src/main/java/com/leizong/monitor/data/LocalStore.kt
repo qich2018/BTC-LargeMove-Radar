@@ -150,6 +150,27 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "lei_monitor.db",
         writableDatabase.execSQL("UPDATE positions SET result=?, exit_price=? WHERE id=? AND result=?", arrayOf(result.name, exitPrice, position.id, ForecastResult.PENDING.name))
     }
 
+    fun positionStats(symbol: String? = null, todayOnly: Boolean = true): AccuracyStats {
+        val conditions = mutableListOf("1=1")
+        val args = mutableListOf<String>()
+        if (todayOnly) {
+            val zone = java.time.ZoneId.systemDefault()
+            val day = java.time.LocalDate.now(zone)
+            conditions.add("opened_at>=? AND opened_at<?")
+            args.add(day.atStartOfDay(zone).toInstant().toEpochMilli().toString())
+            args.add(day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli().toString())
+        }
+        if (symbol != null) { conditions.add("symbol=?"); args.add(symbol) }
+        val counts = mutableMapOf<String, Int>()
+        readableDatabase.rawQuery("SELECT result, COUNT(*) FROM positions WHERE " + conditions.joinToString(" AND ") + " GROUP BY result", args.toTypedArray()).use { cursor ->
+            while (cursor.moveToNext()) counts[cursor.getString(0)] = cursor.getInt(1)
+        }
+        val correct = counts[ForecastResult.CORRECT.name] ?: 0
+        val wrong = counts[ForecastResult.WRONG.name] ?: 0
+        val pending = counts[ForecastResult.PENDING.name] ?: 0
+        return AccuracyStats(correct + wrong, correct, wrong, if (correct + wrong == 0) null else correct * 100.0 / (correct + wrong), pending)
+    }
+
     fun recentPositions(limit: Int = 20): List<ActualPosition> {
         val c = readableDatabase.rawQuery("SELECT id,symbol,direction,entry_price,opened_at,expires_at,result,exit_price FROM positions ORDER BY opened_at DESC LIMIT ?", arrayOf(limit.toString()))
         return c.use { cur -> buildList {
