@@ -1,5 +1,8 @@
 name: Build Lei Zong Monitor V3
 on:
+  push:
+    branches:
+      - v3.0-lei-zong-jian-kong-qi
   workflow_dispatch:
 jobs:
   build:
@@ -14,8 +17,9 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: LeiZongJianKongQi-V3-debug
           path: app/build/outputs/apk/debug/app-debug.apk
